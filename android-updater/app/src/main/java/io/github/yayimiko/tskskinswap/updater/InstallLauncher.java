@@ -1,5 +1,6 @@
 package io.github.yayimiko.tskskinswap.updater;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -23,13 +24,13 @@ final class InstallLauncher {
         context.startActivity(intent);
     }
 
-    static void install(Context context, File apk) {
+    static void install(Activity activity, File apk, int requestCode) {
         Uri uri = FileProvider.getUriForFile(
-                context, context.getPackageName() + ".files", apk);
+                activity, activity.getPackageName() + ".files", apk);
         Intent intent = new Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(intent);
+                .putExtra(Intent.EXTRA_RETURN_RESULT, true);
+        activity.startActivityForResult(intent, requestCode);
     }
 }

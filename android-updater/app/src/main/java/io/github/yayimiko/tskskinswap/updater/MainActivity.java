@@ -3,6 +3,7 @@ package io.github.yayimiko.tskskinswap.updater;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -19,10 +20,16 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.List;
+import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    private static final int REQUEST_UNINSTALL_GAME = 1001;
+    private static final int REQUEST_INSTALL_GAME = 1002;
+    private static final String WORKFLOW_PREFS = "install-workflow";
+    private static final String PENDING_APK = "pending-apk";
+    private static final String PENDING_SIGNER = "pending-signer";
     private static final int PURPLE = Color.rgb(103, 75, 169);
     private static final int DEEP_PURPLE = Color.rgb(54, 39, 88);
     private static final int TEXT = Color.rgb(67, 61, 77);
@@ -37,12 +44,17 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private ApkCandidate selected;
     private Intent incomingIntent;
+    private File pendingApk;
+    private String pendingSigner;
+    private boolean waitingForInstallPermission;
+    private boolean waitingForInstaller;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         incomingIntent = getIntent();
         setContentView(buildLayout());
+        restorePendingInstall();
         findButton.setOnClickListener(view -> beginDiscovery());
         patchButton.setOnClickListener(view -> beginPatch());
         beginDiscovery();
@@ -53,6 +65,47 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         incomingIntent = intent;
         beginDiscovery();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (waitingForInstallPermission && InstallLauncher.canInstall(this)) {
+            waitingForInstallPermission = false;
+            launchPendingInstaller();
+            return;
+        }
+        if (waitingForInstaller && isInstalledWithSigner(pendingSigner)) {
+            waitingForInstaller = false;
+            finishInstallation();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_UNINSTALL_GAME) {
+            if (isGameInstalled()) {
+                showRetryDialog(
+                        "尚未完成卸载",
+                        "需要先卸载官方版，才能安装 MOD 版。",
+                        this::confirmFirstInstall);
+            } else {
+                requestInstallPermissionOrInstall();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_INSTALL_GAME) {
+            waitingForInstaller = false;
+            if (isInstalledWithSigner(pendingSigner)) {
+                finishInstallation();
+            } else {
+                showRetryDialog(
+                        "尚未完成安装",
+                        "MOD 版还没有安装完成。可以重新打开系统安装界面。",
+                        this::requestInstallPermissionOrInstall);
+            }
+        }
     }
 
     @Override
@@ -104,7 +157,7 @@ public final class MainActivity extends Activity {
 
         body.addView(sectionLabel("现在要做什么"));
 
-        sourceCard = text("正在看看手机里有没有官方安装包……", 16, TEXT);
+        sourceCard = text("正在检测手机中的闪耀星骑士……", 16, TEXT);
         sourceCard.setPadding(dp(18), dp(17), dp(18), dp(17));
         sourceCard.setBackground(rounded(Color.WHITE, 16));
         sourceCard.setElevation(dp(2));
@@ -172,6 +225,9 @@ public final class MainActivity extends Activity {
 
     private void showCandidates(List<ApkCandidate> candidates) {
         setBusy(false, "");
+        if (applyPendingInstallState(candidates)) {
+            return;
+        }
         if (candidates.isEmpty()) {
             selected = null;
             patchButton.setEnabled(false);
@@ -181,11 +237,20 @@ public final class MainActivity extends Activity {
             return;
         }
         selected = candidates.get(0);
-        String state = selected.alreadyPatched ? "已经处理过，不需要重复制作" : "检查通过，可以制作 MOD";
-        sourceCard.setText("✓ 已找到闪耀星骑士\n\n版本　" + selected.versionName
-                + "（" + selected.versionCode + "）\n来源　" + selected.label
-                + "\n状态　" + state);
-        patchButton.setEnabled(!selected.alreadyPatched);
+        if (selected.alreadyPatched) {
+            sourceCard.setText("✓ MOD 版已经安装\n\n版本　" + selected.versionName
+                    + "（" + selected.versionCode + "）\n状态　可以开始游戏");
+            patchButton.setText("打开闪耀星骑士");
+            patchButton.setOnClickListener(view -> openGame());
+            patchButton.setEnabled(true);
+            status.setText("首次进入游戏时，请按游戏提示完成资源下载。");
+            return;
+        }
+        sourceCard.setText("✓ 已找到闪耀星骑士官方版\n\n版本　" + selected.versionName
+                + "（" + selected.versionCode + "）\n状态　可以制作 MOD");
+        patchButton.setText("制作并安装 MOD");
+        patchButton.setOnClickListener(view -> beginPatch());
+        patchButton.setEnabled(true);
         status.setText(candidates.size() > 1
                 ? "还找到了 " + (candidates.size() - 1) + " 个旧版本，我已经替你选好了最新的一份。"
                 : "包名、版本和官方签名都已检查完成。现在可以制作 MOD。" );
@@ -209,33 +274,177 @@ public final class MainActivity extends Activity {
     }
 
     private void offerInstall(ApkPatchEngine.PatchResult result) {
-        setBusy(false, "MOD 安装包已经准备好了。");
+        savePendingInstall(result);
+        setBusy(false, "MOD 版已经准备完成，请继续安装。");
         try {
             String installedSigner = ApkInspector.installedSigner(
                     this, ApkInspector.OFFICIAL_PACKAGE);
             if (!installedSigner.equals(result.signerSha256)) {
-                new AlertDialog.Builder(this)
-                        .setTitle("安装包制作完成")
-                        .setMessage("手机里目前还是官方版，Android 不允许直接覆盖安装。\n\n"
-                                + "为了保护现有游戏数据，这个测试版不会擅自卸载游戏。"
-                                + "请等待首次迁移功能完成后，再继续安装。")
-                        .setPositiveButton("知道了", null)
-                        .show();
+                confirmFirstInstall();
                 return;
             }
         } catch (Exception ignored) {
             // No installed game: proceed with a normal system installation.
         }
+        requestInstallPermissionOrInstall();
+    }
+
+    private void confirmFirstInstall() {
+        new AlertDialog.Builder(this)
+                .setTitle("准备安装 MOD 版")
+                .setMessage("接下来系统会先卸载官方版，然后安装 MOD 版。\n\n"
+                        + "游戏资源需要重新下载，请确认游戏账号能够正常登录。")
+                .setPositiveButton("继续", (dialog, which) -> launchUninstaller())
+                .setNegativeButton("暂时不", null)
+                .show();
+    }
+
+    private void launchUninstaller() {
+        Intent uninstall = new Intent(
+                Intent.ACTION_UNINSTALL_PACKAGE,
+                Uri.parse("package:" + ApkInspector.OFFICIAL_PACKAGE))
+                .putExtra(Intent.EXTRA_RETURN_RESULT, true);
+        startActivityForResult(uninstall, REQUEST_UNINSTALL_GAME);
+    }
+
+    private void requestInstallPermissionOrInstall() {
+        if (!hasPendingInstall()) {
+            showError("无法继续安装", new IllegalStateException("请重新制作 MOD"));
+            return;
+        }
         if (!InstallLauncher.canInstall(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("还差一个安装权限")
-                    .setMessage("请在下一页允许本更新器“安装未知应用”。返回后，再点一次“制作并安装 MOD”即可。")
-                    .setPositiveButton("去开启", (dialog, which) -> InstallLauncher.openPermission(this))
+                    .setMessage("请允许本更新器安装应用。开启后返回这里，安装会自动继续。")
+                    .setPositiveButton("去开启", (dialog, which) -> {
+                        waitingForInstallPermission = true;
+                        InstallLauncher.openPermission(this);
+                    })
                     .setNegativeButton("暂时不", null)
                     .show();
             return;
         }
-        InstallLauncher.install(this, result.apk);
+        launchPendingInstaller();
+    }
+
+    private void launchPendingInstaller() {
+        if (!hasPendingInstall()) {
+            showError("无法继续安装", new IllegalStateException("请重新制作 MOD"));
+            return;
+        }
+        waitingForInstaller = true;
+        status.setText("请在系统安装界面确认安装 MOD 版。");
+        InstallLauncher.install(this, pendingApk, REQUEST_INSTALL_GAME);
+    }
+
+    private void finishInstallation() {
+        clearPendingInstall();
+        new AlertDialog.Builder(this)
+                .setTitle("安装完成")
+                .setMessage("MOD 版已经安装完成。接下来打开游戏，并按游戏提示完成资源下载。")
+                .setPositiveButton("打开游戏", (dialog, which) -> openGame())
+                .setNegativeButton("稍后再说", (dialog, which) -> beginDiscovery())
+                .show();
+        beginDiscovery();
+    }
+
+    private boolean applyPendingInstallState(List<ApkCandidate> candidates) {
+        if (!hasPendingInstall()) {
+            return false;
+        }
+        if (isInstalledWithSigner(pendingSigner)) {
+            clearPendingInstall();
+            return false;
+        }
+        selected = candidates.isEmpty() ? null : candidates.get(0);
+        sourceCard.setText(isGameInstalled()
+                ? "✓ MOD 版已经准备完成\n\n下一步需要重新安装游戏。"
+                : "✓ MOD 版已经准备完成\n\n可以继续安装 MOD 版。");
+        patchButton.setText("继续安装 MOD");
+        patchButton.setOnClickListener(view -> {
+            if (isGameInstalled()) {
+                confirmFirstInstall();
+            } else {
+                requestInstallPermissionOrInstall();
+            }
+        });
+        patchButton.setEnabled(true);
+        status.setText("点击“继续安装 MOD”，然后按照系统提示操作。");
+        return true;
+    }
+
+    private void savePendingInstall(ApkPatchEngine.PatchResult result) {
+        pendingApk = result.apk;
+        pendingSigner = result.signerSha256;
+        getSharedPreferences(WORKFLOW_PREFS, MODE_PRIVATE)
+                .edit()
+                .putString(PENDING_APK, pendingApk.getAbsolutePath())
+                .putString(PENDING_SIGNER, pendingSigner)
+                .apply();
+    }
+
+    private void restorePendingInstall() {
+        SharedPreferences preferences = getSharedPreferences(WORKFLOW_PREFS, MODE_PRIVATE);
+        String path = preferences.getString(PENDING_APK, "");
+        pendingSigner = preferences.getString(PENDING_SIGNER, "");
+        pendingApk = path.isEmpty() ? null : new File(path);
+        if (!hasPendingInstall()) {
+            clearPendingInstall();
+        }
+    }
+
+    private boolean hasPendingInstall() {
+        return pendingApk != null
+                && pendingApk.isFile()
+                && pendingSigner != null
+                && !pendingSigner.isEmpty();
+    }
+
+    private void clearPendingInstall() {
+        getSharedPreferences(WORKFLOW_PREFS, MODE_PRIVATE).edit().clear().apply();
+        pendingApk = null;
+        pendingSigner = null;
+        waitingForInstallPermission = false;
+        waitingForInstaller = false;
+    }
+
+    private boolean isGameInstalled() {
+        try {
+            ApkInspector.installedSigner(this, ApkInspector.OFFICIAL_PACKAGE);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isInstalledWithSigner(String signer) {
+        if (signer == null || signer.isEmpty()) {
+            return false;
+        }
+        try {
+            return signer.equals(ApkInspector.installedSigner(this, ApkInspector.OFFICIAL_PACKAGE));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void showRetryDialog(String title, String message, Runnable retry) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("重试", (dialog, which) -> retry.run())
+                .setNegativeButton("暂时不", null)
+                .show();
+        beginDiscovery();
+    }
+
+    private void openGame() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(ApkInspector.OFFICIAL_PACKAGE);
+        if (launch == null) {
+            showError("无法打开游戏", new IllegalStateException("请先完成 MOD 版安装"));
+            return;
+        }
+        startActivity(launch);
     }
 
     private void openDmmStore() {
@@ -268,7 +477,7 @@ public final class MainActivity extends Activity {
     private void setBusy(boolean busy, String message) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         findButton.setEnabled(!busy);
-        patchButton.setEnabled(!busy && selected != null && !selected.alreadyPatched);
+        patchButton.setEnabled(!busy && (selected != null || hasPendingInstall()));
         if (!message.isEmpty()) {
             status.setText(message);
         }
