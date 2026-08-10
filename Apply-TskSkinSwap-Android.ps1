@@ -51,6 +51,7 @@ if (-not (Test-Path $runtime)) {
 [void](Wait-TskAuthorizedAndroidDevice -AdbExe $adbExe)
 $legacyPackage = 'jp.co.fanzagames.twinklestarknightsx_a_mod'
 $currentPackage = 'jp.co.fanzagames.twinklestarknightsx_a.mod'
+$installerMarkerName = 'installed-by-tskskinswap-v1'
 
 function Test-TskPackageInstalled {
     param([Parameter(Mandatory = $true)][string]$Name)
@@ -65,6 +66,12 @@ function Get-TskPackageVersion {
         throw "Unable to read the Android game version for $Name."
     }
     return $Matches[1]
+}
+
+function Test-TskPackageInstalledByThisTool {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $marker = "/sdcard/Android/data/$Name/files/tskskinswap/$installerMarkerName"
+    return ((& $adbExe shell "if [ -f '$marker' ]; then echo READY; fi") -eq 'READY')
 }
 
 $installedVersions = @{}
@@ -85,9 +92,19 @@ function Install-TskPatchedApk {
     }
     if ($exitCode -ne 0) {
         $reason = ($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+        if ($reason -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
+            $marker = "/sdcard/Android/data/$package/files/tskskinswap/$installerMarkerName"
+            & $adbExe shell "rm -f '$marker'" 2>$null | Out-Null
+            throw "The installed compatible app uses a different signature. It was not uninstalled and its data is safe. Run the latest BAT again; it will use a side-by-side compatible package and reuse the existing game cache.`n$reason"
+        }
         throw "ADB refused the patched APK. The existing app was not uninstalled.`n$reason"
     }
     $output | Write-Host
+    $markerRoot = "/sdcard/Android/data/$package/files/tskskinswap"
+    & $adbExe shell "mkdir -p '$markerRoot'; touch '$markerRoot/$installerMarkerName'" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The patched APK was installed, but its installation marker could not be written.'
+    }
 }
 
 function Confirm-TskPhoneReadyForInstall {
@@ -141,18 +158,34 @@ if (-not $DryRun) {
         $package = if ($installedVersions.ContainsKey($legacyPackage)) { $legacyPackage } else { $currentPackage }
         $targetPackageVersion = [string]$installedVersions[$package]
     } else {
+        $currentPackageOwned = $installedVersions.ContainsKey($currentPackage) -and
+            (Test-TskPackageInstalledByThisTool -Name $currentPackage)
         $preferredPackage = if ($installedVersions.ContainsKey($legacyPackage)) {
             $legacyPackage
-        } elseif ($installedVersions.ContainsKey($currentPackage)) {
+        } elseif ($currentPackageOwned) {
             $currentPackage
         } else {
             $null
         }
-        $minimumVersion = if ($preferredPackage) { [string]$installedVersions[$preferredPackage] } else { $null }
+        $requiredPackage = if ($installedVersions.ContainsKey($currentPackage) -and
+            -not $currentPackageOwned -and
+            -not $installedVersions.ContainsKey($legacyPackage)) {
+            $legacyPackage
+        } else {
+            $null
+        }
+        $minimumVersion = if ($preferredPackage) {
+            [string]$installedVersions[$preferredPackage]
+        } elseif ($installedVersions.ContainsKey($currentPackage)) {
+            [string]$installedVersions[$currentPackage]
+        } else {
+            $null
+        }
         $source = Get-TskCompatibleSourceApk `
             -ToolRoot $toolRoot `
             -PythonExe $pythonExe `
             -MinimumVersionName $minimumVersion `
+            -RequiredPackageName $requiredPackage `
             -PreferredPackageName $preferredPackage
         $resolvedSourceApk = $source.Path
         $targetPackageVersion = [string]$source.Metadata.versionName
