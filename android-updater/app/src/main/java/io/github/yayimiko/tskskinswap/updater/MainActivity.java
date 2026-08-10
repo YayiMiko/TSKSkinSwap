@@ -98,8 +98,8 @@ public final class MainActivity extends Activity {
         body.addView(header, fullWidth());
 
         TextView intro = text(
-                "你不用在文件管理器里翻找安装包。允许访问后，我会自动找到官方版本，"
-                        + "并制作只替换“通常攻击 2”的 MOD。",
+                "这是《闪耀星骑士》攻击动画替换 MOD。角色的“通常攻击 2”会替换为对应的成人版变身动画，"
+                        + "“通常攻击 1”保持原样。",
                 16,
                 TEXT);
         intro.setPadding(0, dp(18), 0, dp(22));
@@ -194,9 +194,11 @@ public final class MainActivity extends Activity {
         if (candidates.isEmpty()) {
             selected = null;
             patchButton.setEnabled(false);
-            sourceCard.setText("暂时没有找到可用的官方安装包。\n\n"
-                    + "请先通过 DMM GAMES STORE 下载闪耀星骑士。下载完成后回到这里，点“重新检查安装包”即可。");
-            status.setText("如果下载通知询问用什么打开，也可以直接选择本更新器。");
+            sourceCard.setText("还没有找到已安装的官方版。\n\n"
+                    + "首次使用时，请回到 DMM GAMES STORE，把刚下载好的闪耀星骑士完成安装。"
+                    + "看到手机桌面出现游戏图标后，再回到这里点“重新检查安装包”。");
+            status.setText("只下载完成还不够。DMM 保存的临时安装包无法由其他应用读取；"
+                    + "完成官方版安装后，我就能自动读取，不需要你去文件管理器找 APK。" );
             return;
         }
         selected = candidates.get(0);
