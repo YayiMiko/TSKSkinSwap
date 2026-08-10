@@ -13,7 +13,9 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@drawable/app_icon"
         android:label="闪耀星骑士 MOD 更新器"
+        android:roundIcon="@drawable/app_icon"
         android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"

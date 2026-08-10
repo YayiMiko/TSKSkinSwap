@@ -3,7 +3,10 @@ package io.github.yayimiko.tskskinswap.updater;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -11,6 +14,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -21,6 +25,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    private static final int PURPLE = Color.rgb(103, 75, 169);
+    private static final int DEEP_PURPLE = Color.rgb(54, 39, 88);
+    private static final int TEXT = Color.rgb(67, 61, 77);
+    private static final int MUTED = Color.rgb(116, 108, 128);
+    private static final int BACKGROUND = Color.rgb(248, 246, 252);
+
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private TextView sourceCard;
     private TextView status;
@@ -57,54 +67,93 @@ public final class MainActivity extends Activity {
         int padding = dp(20);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(padding, padding, padding, padding);
-        body.setBackgroundColor(Color.rgb(247, 244, 252));
+        body.setPadding(padding, dp(18), padding, dp(32));
+        body.setBackgroundColor(BACKGROUND);
 
-        TextView title = text("闪耀星骑士 MOD 更新器", 24, Color.rgb(55, 38, 89));
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        body.addView(title);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.app_icon);
+        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable iconBackground = rounded(Color.WHITE, 18);
+        iconBackground.setStroke(dp(2), Color.WHITE);
+        icon.setBackground(iconBackground);
+        icon.setClipToOutline(true);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(68), dp(68));
+        iconParams.setMarginEnd(dp(14));
+        header.addView(icon, iconParams);
+
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text("闪耀星骑士 MOD 更新器", 22, DEEP_PURPLE);
+        title.setTypeface(null, Typeface.BOLD);
+        heading.addView(title);
+        TextView subtitle = text("你好，我来帮你准备 MOD。", 15, MUTED);
+        subtitle.setPadding(0, dp(4), 0, 0);
+        heading.addView(subtitle);
+        header.addView(heading, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        body.addView(header, fullWidth());
 
         TextView intro = text(
-                "自动寻找官方安装包，制作只替换“通常攻击 2”的 MOD 版本。"
-                        + "不需要在文件管理器里寻找路径。",
+                "你不用在文件管理器里翻找安装包。允许访问后，我会自动找到官方版本，"
+                        + "并制作只替换“通常攻击 2”的 MOD。",
                 16,
-                Color.DKGRAY);
-        intro.setPadding(0, dp(8), 0, dp(18));
+                TEXT);
+        intro.setPadding(0, dp(18), 0, dp(22));
         body.addView(intro);
 
-        sourceCard = text("正在检查……", 17, Color.rgb(45, 34, 69));
-        sourceCard.setPadding(dp(16), dp(16), dp(16), dp(16));
-        sourceCard.setBackgroundColor(Color.WHITE);
+        body.addView(sectionLabel("现在要做什么"));
+
+        sourceCard = text("正在看看手机里有没有官方安装包……", 16, TEXT);
+        sourceCard.setPadding(dp(18), dp(17), dp(18), dp(17));
+        sourceCard.setBackground(rounded(Color.WHITE, 16));
+        sourceCard.setElevation(dp(2));
         body.addView(sourceCard, fullWidth());
 
-        findButton = button("检查官方安装包");
-        body.addView(findButton, spaced());
+        findButton = primaryButton("开始自动查找");
+        body.addView(findButton, spaced(14));
 
-        patchButton = button("制作并安装 MOD");
+        patchButton = primaryButton("制作并安装 MOD");
         patchButton.setEnabled(false);
-        body.addView(patchButton, spaced());
+        body.addView(patchButton, spaced(10));
 
-        Button storeButton = button("打开 DMM GAMES STORE");
+        Button storeButton = secondaryButton("还没下载？打开 DMM GAMES STORE");
         storeButton.setOnClickListener(view -> openDmmStore());
-        body.addView(storeButton, spaced());
+        body.addView(storeButton, spaced(10));
 
         progress = new ProgressBar(this);
         progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(PURPLE));
         progress.setVisibility(View.GONE);
-        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(42), dp(42));
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(38), dp(38));
         progressParams.gravity = Gravity.CENTER_HORIZONTAL;
         progressParams.topMargin = dp(16);
         body.addView(progress, progressParams);
 
-        status = text(
-                "首次从官方版迁移时，官方签名与 MOD 签名不同。当前测试版不会自动卸载游戏；"
-                        + "后续会提供一次性的安全迁移流程。",
+        status = text("准备好了以后，按上面的按钮就行。剩下的步骤我会逐一提示你。", 14, MUTED);
+        status.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable statusBackground = rounded(Color.rgb(241, 237, 248), 14);
+        status.setBackground(statusBackground);
+        body.addView(status, spaced(16));
+
+        body.addView(sectionLabel("首次使用前请留意"), spaced(24));
+        TextView firstUse = text(
+                "第一次从官方版换成 MOD 版时，Android 会要求先卸载官方版。"
+                        + "目前这个测试版只负责制作安装包，不会擅自卸载游戏；"
+                        + "正式迁移流程完成后，我会在这里一步步带你操作。",
                 14,
-                Color.GRAY);
-        status.setPadding(0, dp(16), 0, dp(20));
-        body.addView(status);
+                MUTED);
+        firstUse.setPadding(dp(16), dp(15), dp(16), dp(15));
+        GradientDrawable noticeBackground = rounded(Color.rgb(255, 250, 237), 14);
+        noticeBackground.setStroke(dp(1), Color.rgb(232, 210, 153));
+        firstUse.setBackground(noticeBackground);
+        body.addView(firstUse, fullWidth());
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         scroll.addView(body);
         return scroll;
     }
@@ -113,20 +162,21 @@ public final class MainActivity extends Activity {
         if (!Environment.isExternalStorageManager()) {
             selected = null;
             patchButton.setEnabled(false);
-            sourceCard.setText("需要一次“所有文件访问权限”，才能自动检查 Download 目录。\n"
-                    + "点击下方按钮后，请允许本更新器访问文件。");
-            findButton.setText("允许自动查找安装包");
+            sourceCard.setText("先把查找安装包的权限交给我吧。\n\n"
+                    + "点击“允许自动查找”，在下一页打开本更新器的文件访问权限，然后返回这里。");
+            findButton.setText("允许自动查找");
             findButton.setOnClickListener(view -> {
                 Intent permission = new Intent(
                         Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:" + getPackageName()));
                 startActivity(permission);
             });
+            status.setText("这个权限只用于寻找你已经下载的官方安装包。");
             return;
         }
-        findButton.setText("重新检查");
+        findButton.setText("重新检查安装包");
         findButton.setOnClickListener(view -> beginDiscovery());
-        setBusy(true, "正在自动检查已安装版本和 Download 目录……");
+        setBusy(true, "我正在检查已安装的游戏和 Download 文件夹……");
         Intent intent = incomingIntent;
         incomingIntent = null;
         executor.execute(() -> {
@@ -144,20 +194,20 @@ public final class MainActivity extends Activity {
         if (candidates.isEmpty()) {
             selected = null;
             patchButton.setEnabled(false);
-            sourceCard.setText("没有找到可信的官方安装包。\n\n"
-                    + "请先在 DMM GAMES STORE 完成游戏下载。下载完成后回到这里点“重新检查”；"
-                    + "也可以在下载完成通知中选择“用闪耀星骑士 MOD 更新器打开”。");
+            sourceCard.setText("暂时没有找到可用的官方安装包。\n\n"
+                    + "请先通过 DMM GAMES STORE 下载闪耀星骑士。下载完成后回到这里，点“重新检查安装包”即可。");
+            status.setText("如果下载通知询问用什么打开，也可以直接选择本更新器。");
             return;
         }
         selected = candidates.get(0);
-        String state = selected.alreadyPatched ? "已是本更新器处理的版本" : "官方签名验证通过";
-        sourceCard.setText("已找到闪耀星骑士\n\n版本：" + selected.versionName
-                + "（" + selected.versionCode + "）\n来源：" + selected.label
-                + "\n状态：" + state);
+        String state = selected.alreadyPatched ? "已经处理过，不需要重复制作" : "检查通过，可以制作 MOD";
+        sourceCard.setText("✓ 已找到闪耀星骑士\n\n版本　" + selected.versionName
+                + "（" + selected.versionCode + "）\n来源　" + selected.label
+                + "\n状态　" + state);
         patchButton.setEnabled(!selected.alreadyPatched);
         status.setText(candidates.size() > 1
-                ? "另外找到 " + (candidates.size() - 1) + " 个较旧候选，已自动选择版本最高的一份。"
-                : "已自动完成包名、版本和官方签名检查。");
+                ? "还找到了 " + (candidates.size() - 1) + " 个旧版本，我已经替你选好了最新的一份。"
+                : "包名、版本和官方签名都已检查完成。现在可以制作 MOD。" );
     }
 
     private void beginPatch() {
@@ -165,7 +215,7 @@ public final class MainActivity extends Activity {
         if (source == null) {
             return;
         }
-        setBusy(true, "准备运行组件……");
+        setBusy(true, "正在准备 MOD，请稍等一下……");
         executor.execute(() -> {
             try {
                 ApkPatchEngine.PatchResult result = new ApkPatchEngine(this).patch(
@@ -178,16 +228,16 @@ public final class MainActivity extends Activity {
     }
 
     private void offerInstall(ApkPatchEngine.PatchResult result) {
-        setBusy(false, "MOD 安装包已制作并验证完成。");
+        setBusy(false, "MOD 安装包已经准备好了。");
         try {
             String installedSigner = ApkInspector.installedSigner(
                     this, ApkInspector.OFFICIAL_PACKAGE);
             if (!installedSigner.equals(result.signerSha256)) {
                 new AlertDialog.Builder(this)
-                        .setTitle("需要首次迁移")
-                        .setMessage("手机中仍是官方签名版本，Android 不允许直接覆盖。"
-                                + "为了避免误删约 6GB 游戏数据，本测试版不会自动卸载。\n\n"
-                                + "安装包已经制作成功；请等待后续的一次性安全迁移功能。")
+                        .setTitle("安装包制作完成")
+                        .setMessage("手机里目前还是官方版，Android 不允许直接覆盖安装。\n\n"
+                                + "为了保护现有游戏数据，这个测试版不会擅自卸载游戏。"
+                                + "请等待首次迁移功能完成后，再继续安装。")
                         .setPositiveButton("知道了", null)
                         .show();
                 return;
@@ -197,10 +247,10 @@ public final class MainActivity extends Activity {
         }
         if (!InstallLauncher.canInstall(this)) {
             new AlertDialog.Builder(this)
-                    .setTitle("请允许安装应用")
-                    .setMessage("接下来请允许“安装未知应用”，返回后再点一次“制作并安装 MOD”。")
-                    .setPositiveButton("去设置", (dialog, which) -> InstallLauncher.openPermission(this))
-                    .setNegativeButton("取消", null)
+                    .setTitle("还差一个安装权限")
+                    .setMessage("请在下一页允许本更新器“安装未知应用”。返回后，再点一次“制作并安装 MOD”即可。")
+                    .setPositiveButton("去开启", (dialog, which) -> InstallLauncher.openPermission(this))
+                    .setNegativeButton("暂时不", null)
                     .show();
             return;
         }
@@ -243,13 +293,44 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private Button button(String label) {
+    private Button primaryButton(String label) {
+        Button button = baseButton(label);
+        int[][] states = new int[][] {
+                new int[] {-android.R.attr.state_enabled},
+                new int[] {}
+        };
+        button.setTextColor(new ColorStateList(states, new int[] {
+                Color.rgb(155, 149, 164), Color.WHITE
+        }));
+        button.setBackgroundTintList(new ColorStateList(states, new int[] {
+                Color.rgb(231, 227, 236), PURPLE
+        }));
+        return button;
+    }
+
+    private Button secondaryButton(String label) {
+        Button button = baseButton(label);
+        button.setTextColor(PURPLE);
+        button.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(238, 233, 248)));
+        return button;
+    }
+
+    private Button baseButton(String label) {
         Button button = new Button(this);
         button.setText(label);
         button.setTextSize(16);
+        button.setTypeface(null, Typeface.BOLD);
         button.setAllCaps(false);
-        button.setMinHeight(dp(52));
+        button.setMinHeight(dp(54));
+        button.setGravity(Gravity.CENTER);
         return button;
+    }
+
+    private TextView sectionLabel(String value) {
+        TextView label = text(value, 14, MUTED);
+        label.setTypeface(null, Typeface.BOLD);
+        label.setPadding(dp(2), 0, 0, dp(9));
+        return label;
     }
 
     private TextView text(String value, int size, int color) {
@@ -257,8 +338,15 @@ public final class MainActivity extends Activity {
         text.setText(value);
         text.setTextSize(size);
         text.setTextColor(color);
-        text.setLineSpacing(0, 1.15f);
+        text.setLineSpacing(dp(2), 1.12f);
         return text;
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radius));
+        return drawable;
     }
 
     private LinearLayout.LayoutParams fullWidth() {
@@ -267,9 +355,9 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
     }
 
-    private LinearLayout.LayoutParams spaced() {
+    private LinearLayout.LayoutParams spaced(int topMargin) {
         LinearLayout.LayoutParams params = fullWidth();
-        params.topMargin = dp(12);
+        params.topMargin = dp(topMargin);
         return params;
     }
 
