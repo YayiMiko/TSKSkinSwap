@@ -22,7 +22,7 @@ interface PendingAsset {
   mapping: CharacterMapping;
   generation: number;
   dependencyDownload: Il2Cpp.ValueType;
-  assetLoadRequested: boolean;
+  assetLoad: Il2Cpp.ValueType | null;
 }
 
 interface OverrideRequest {
@@ -59,6 +59,7 @@ let activeManagerHandle = "";
 let assetGeneration = 0;
 let skeletonAddressables: Il2Cpp.Class | null = null;
 let unityAddressables: Il2Cpp.Class | null = null;
+let skeletonDataAssetClass: Il2Cpp.Class | null = null;
 let cancellationTokenNone: Il2Cpp.ValueType | null = null;
 let dynamicMappingsEnabled = false;
 
@@ -344,7 +345,7 @@ function beginTransformLoad(mapping: CharacterMapping): void {
     mapping,
     generation: assetGeneration,
     dependencyDownload,
-    assetLoadRequested: false,
+    assetLoad: null,
   });
   appendLog(`Requested transform dependencies for character ${mapping.characterId}.`);
 }
@@ -380,22 +381,30 @@ function finalizeTransformLoad(mapping: CharacterMapping, generation: number): b
   if (pending === undefined || pending.generation !== generation) {
     return false;
   }
-  if (!pending.assetLoadRequested) {
+  if (pending.assetLoad === null) {
     const dependenciesReady = pending.dependencyDownload
       .method("get_IsDone")
       .invoke() as boolean;
     if (!dependenciesReady) {
       return false;
     }
-    getSkeletonAddressables()
-      .method("Load", 2)
-      .invoke(Il2Cpp.string(mapping.transformSkeletonAsset), getCancellationTokenNone());
-    pending.assetLoadRequested = true;
+    if (unityAddressables === null || skeletonDataAssetClass === null) {
+      throw new Error("Unity Addressables asset loader is unavailable");
+    }
+    pending.assetLoad = unityAddressables
+      .method("LoadAssetAsync", 1)
+      .overload("System.Object")
+      .inflate(skeletonDataAssetClass)
+      .invoke(Il2Cpp.string(mapping.transformSkeletonAsset)) as Il2Cpp.ValueType;
     appendLog(`Transform dependencies ready; loading asset for character ${mapping.characterId}.`);
   }
-  const transformAsset = findAddressableAsset(mapping.transformSkeletonAsset);
-  if (transformAsset === null) {
+  const assetReady = pending.assetLoad.method("get_IsDone").invoke() as boolean;
+  if (!assetReady) {
     return false;
+  }
+  const transformAsset = pending.assetLoad.method("get_Result").invoke() as Il2Cpp.Object;
+  if (transformAsset.isNull()) {
+    throw new Error(`Addressables returned no transform asset for ${mapping.characterId}`);
   }
 
   const transformData = transformAsset.method("GetSkeletonData", 1).invoke(false) as Il2Cpp.Object;
@@ -489,6 +498,7 @@ Il2Cpp.perform(() => {
     const loadCutin = setNormalCutin.class.method("LoadCutin", 1);
     const spineUnity = Il2Cpp.domain.assembly("spine-unity").image;
     const skeletonDataAsset = spineUnity.class("Spine.Unity.SkeletonDataAsset");
+    skeletonDataAssetClass = skeletonDataAsset;
     const skeletonGraphic = spineUnity.class("Spine.Unity.SkeletonGraphic");
     skeletonAddressables = Il2Cpp.domain
       .assembly("Assembly-CSharp")
