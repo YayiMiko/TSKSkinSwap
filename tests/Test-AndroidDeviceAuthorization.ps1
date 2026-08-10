@@ -26,6 +26,15 @@ try {
             throw "The Chinese Android workflow message is incomplete: $messageKey"
         }
     }
+    $missingPromptMessage = @(Get-TskAndroidUserMessage `
+        -Key 'authorizationPromptMissing' `
+        -Fallback @('fallback')) -join "`n"
+    $revokePhrase = -join (@(0x64A4, 0x9500, 0x20, 0x55, 0x53, 0x42, 0x20, 0x8C03, 0x8BD5, 0x6388, 0x6743) |
+        ForEach-Object { [char]$_ })
+    if ($missingPromptMessage -eq 'fallback' -or
+        $missingPromptMessage -notmatch [regex]::Escape($revokePhrase)) {
+        throw 'The missing USB authorization prompt recovery steps are incomplete.'
+    }
 
     $parsed = @(ConvertFrom-TskAdbDevicesOutput -Output @(
         'List of devices attached',
@@ -46,7 +55,12 @@ try {
     $fakeAdb = Join-Path $testRoot 'adb.cmd'
     @(
         '@echo off',
+        'if "%1"=="kill-server" (',
+        '  echo kill-server>>"%~dp0adb-calls.txt"',
+        '  exit /b 0',
+        ')',
         'if "%1"=="start-server" (',
+        '  echo start-server>>"%~dp0adb-calls.txt"',
         '  cd>"%~dp0adb-working-directory.txt"',
         '  exit /b 0',
         ')',
@@ -64,6 +78,11 @@ try {
         $releaseRoot,
         [StringComparison]::OrdinalIgnoreCase)) {
         throw 'ADB was started with the release folder as its working directory.'
+    }
+    Restart-TskAdbAuthorizationHandshake -AdbExe $fakeAdb
+    $adbCalls = @(Get-Content -LiteralPath (Join-Path $testRoot 'adb-calls.txt'))
+    if ($adbCalls[-2] -ne 'kill-server' -or $adbCalls[-1] -ne 'start-server') {
+        throw 'ADB authorization recovery did not restart the daemon.'
     }
 
     $devices = @(Get-TskAdbDevices -AdbExe $fakeAdb)

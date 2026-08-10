@@ -236,15 +236,31 @@ function Get-TskAdbDevices {
     return @(ConvertFrom-TskAdbDevicesOutput -Output $output)
 }
 
+function Restart-TskAdbAuthorizationHandshake {
+    param([Parameter(Mandatory = $true)][string]$AdbExe)
+
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'SilentlyContinue'
+        & $AdbExe kill-server 2>$null | Out-Null
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+    Start-Sleep -Milliseconds 500
+    Start-TskAdbServer -AdbExe $AdbExe
+}
+
 function Wait-TskAuthorizedAndroidDevice {
     param(
         [Parameter(Mandatory = $true)][string]$AdbExe,
-        [ValidateRange(0, 600)][int]$TimeoutSeconds = 90,
+        [ValidateRange(0, 600)][int]$TimeoutSeconds = 180,
         [ValidateRange(100, 10000)][int]$PollMilliseconds = 1000
     )
 
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     $lastState = $null
+    $unauthorizedSince = $null
+    $authorizationHandshakeRestarted = $false
     do {
         $devices = @(Get-TskAdbDevices -AdbExe $AdbExe)
         if ($devices.Count -gt 1) {
@@ -263,6 +279,9 @@ function Wait-TskAuthorizedAndroidDevice {
         }
 
         $state = if ($devices.Count -eq 0) { 'missing' } else { $devices[0].State }
+        if ($state -eq 'unauthorized' -and -not $unauthorizedSince) {
+            $unauthorizedSince = [DateTime]::UtcNow
+        }
         if ($state -ne $lastState) {
             switch ($state) {
                 'unauthorized' {
@@ -310,6 +329,23 @@ function Wait-TskAuthorizedAndroidDevice {
             $lastState = $state
         }
 
+        if ($state -eq 'unauthorized' -and
+            -not $authorizationHandshakeRestarted -and
+            $unauthorizedSince -and
+            ([DateTime]::UtcNow - $unauthorizedSince).TotalSeconds -ge 8) {
+            $authorizationHandshakeRestarted = $true
+            Restart-TskAdbAuthorizationHandshake -AdbExe $AdbExe
+            Write-TskAndroidUserMessage -Key 'authorizationPromptMissing' -Fallback @(
+                '',
+                '================ NO USB DEBUGGING PROMPT APPEARED ================',
+                'ADB was restarted automatically to request authorization again.',
+                'If the phone still shows no prompt, open Developer options and tap Revoke USB debugging authorizations.',
+                'Then turn USB debugging off and on, reconnect the cable, and keep the phone unlocked.',
+                'The installer is still waiting and will continue automatically.',
+                '=================================================================='
+            )
+        }
+
         if ([DateTime]::UtcNow -ge $deadline) { break }
         Start-Sleep -Milliseconds $PollMilliseconds
     } while ($true)
@@ -317,7 +353,7 @@ function Wait-TskAuthorizedAndroidDevice {
     switch ($lastState) {
         'unauthorized' {
             throw ((Get-TskAndroidUserMessage -Key 'errorUnauthorized' -Fallback @(
-                'The phone is connected but USB debugging was not authorized. Unlock the phone, accept the USB debugging prompt, and run this BAT again. If no prompt appears, turn USB debugging off and on, then reconnect the cable.'
+                'The phone is connected but USB debugging was not authorized. In Developer options, revoke USB debugging authorizations, turn USB debugging off and on, reconnect the cable, and run this BAT again.'
             )) -join ' ')
         }
         'offline' {
