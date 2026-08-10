@@ -21,6 +21,8 @@ interface MappingDocument {
 interface PendingAsset {
   mapping: CharacterMapping;
   generation: number;
+  dependencyDownload: Il2Cpp.ValueType;
+  assetLoadRequested: boolean;
 }
 
 interface OverrideRequest {
@@ -56,6 +58,7 @@ let root = fallbackRoot;
 let activeManagerHandle = "";
 let assetGeneration = 0;
 let skeletonAddressables: Il2Cpp.Class | null = null;
+let unityAddressables: Il2Cpp.Class | null = null;
 let cancellationTokenNone: Il2Cpp.ValueType | null = null;
 let dynamicMappingsEnabled = false;
 
@@ -330,11 +333,20 @@ function beginTransformLoad(mapping: CharacterMapping): void {
     return;
   }
 
-  getSkeletonAddressables()
-    .method("Load", 2)
-    .invoke(Il2Cpp.string(mapping.transformSkeletonAsset), getCancellationTokenNone());
-  pendingAssets.set(mapping.characterId, { mapping, generation: assetGeneration });
-  appendLog(`Requested transform Addressable for character ${mapping.characterId}.`);
+  if (unityAddressables === null) {
+    throw new Error("Unity Addressables API is not initialized");
+  }
+  const dependencyDownload = unityAddressables
+    .method("DownloadDependenciesAsync", 2)
+    .overload("System.Object", "System.Boolean")
+    .invoke(Il2Cpp.string(mapping.transformSkeletonAsset), false) as Il2Cpp.ValueType;
+  pendingAssets.set(mapping.characterId, {
+    mapping,
+    generation: assetGeneration,
+    dependencyDownload,
+    assetLoadRequested: false,
+  });
+  appendLog(`Requested transform dependencies for character ${mapping.characterId}.`);
 }
 
 function findAddressableAsset(path: string): Il2Cpp.Object | null {
@@ -367,6 +379,19 @@ function finalizeTransformLoad(mapping: CharacterMapping, generation: number): b
   const pending = pendingAssets.get(mapping.characterId);
   if (pending === undefined || pending.generation !== generation) {
     return false;
+  }
+  if (!pending.assetLoadRequested) {
+    const dependenciesReady = pending.dependencyDownload
+      .method("get_IsDone")
+      .invoke() as boolean;
+    if (!dependenciesReady) {
+      return false;
+    }
+    getSkeletonAddressables()
+      .method("Load", 2)
+      .invoke(Il2Cpp.string(mapping.transformSkeletonAsset), getCancellationTokenNone());
+    pending.assetLoadRequested = true;
+    appendLog(`Transform dependencies ready; loading asset for character ${mapping.characterId}.`);
   }
   const transformAsset = findAddressableAsset(mapping.transformSkeletonAsset);
   if (transformAsset === null) {
@@ -410,7 +435,7 @@ function scheduleTransformCompletion(mapping: CharacterMapping, attempt = 0): vo
         .then((ready) => {
           if (ready) {
             completionScheduled.delete(taskKey);
-          } else if (currentAttempt < 60) {
+          } else if (currentAttempt < 240) {
             poll(currentAttempt + 1);
           } else {
             completionScheduled.delete(taskKey);
@@ -469,6 +494,9 @@ Il2Cpp.perform(() => {
       .assembly("Assembly-CSharp")
       .image.class("AddressableWrapper`1")
       .inflate(skeletonDataAsset);
+    unityAddressables = Il2Cpp.domain
+      .assembly("Unity.Addressables")
+      .image.class("UnityEngine.AddressableAssets.Addressables");
     cancellationTokenNone = Il2Cpp.corlib
       .class("System.Threading.CancellationToken")
       .alloc()
