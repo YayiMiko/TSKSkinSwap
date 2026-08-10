@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from catalog_downloader import BundleTarget, discover_targets, file_name
 
 
-DEFAULT_PACKAGE = "jp.co.fanzagames.twinklestarknightsx_a_mod"
+DEFAULT_PACKAGE = "jp.co.fanzagames.twinklestarknightsx_a.mod"
 CATALOG_NAME = "catalog_0.0.0.json"
 
 

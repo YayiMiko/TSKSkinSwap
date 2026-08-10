@@ -34,10 +34,14 @@ def parse_args() -> argparse.Namespace:
         description="Embed TskSkinSwap into an existing Frida Gadget script APK."
     )
     parser.add_argument("--input-apk", type=Path, required=True)
-    parser.add_argument("--runtime", type=Path, required=True)
+    parser.add_argument("--runtime", type=Path)
     parser.add_argument("--output-apk", type=Path, required=True)
+    parser.add_argument("--translation-only", action="store_true")
     parser.add_argument("--expected-translation-sha256")
     parser.add_argument("--expected-translation-module")
+    parser.add_argument(
+        "--expected-translation-format", choices=("bundle", "javascript")
+    )
     parser.add_argument("--expected-gadget-sha256")
     return parser.parse_args()
 
@@ -73,17 +77,35 @@ def encode_bundle(module: str, payload: bytes) -> bytes:
     )
 
 
-def combine_bundles(translation_data: bytes, runtime_data: bytes) -> bytes:
-    translation = parse_bundle(translation_data)
+def javascript_payload(data: bytes) -> bytes:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("embedded JavaScript is not UTF-8") from error
+    if not data.strip():
+        raise ValueError("embedded JavaScript is empty")
+    return data
+
+
+def translation_format(data: bytes) -> str:
+    return "bundle" if BUNDLE_HEADER.match(data) else "javascript"
+
+
+def combine_scripts(translation_data: bytes, runtime_data: bytes) -> bytes:
+    source_format = translation_format(translation_data)
+    if source_format == "bundle":
+        translation_payload = parse_bundle(translation_data).payload
+    else:
+        translation_payload = javascript_payload(translation_data)
     runtime = parse_bundle(runtime_data)
-    if EMBEDDED_MARKER in translation.payload:
+    if EMBEDDED_MARKER in translation_payload:
         raise ValueError("input APK already contains TskSkinSwap")
 
     payload = b"\n".join(
         (
             b"// TSK_SKIN_SWAP_EMBEDDED",
             b"(function () {",
-            translation.payload,
+            translation_payload,
             b"}).call(globalThis);",
             b"(function () {",
             runtime.payload,
@@ -91,7 +113,9 @@ def combine_bundles(translation_data: bytes, runtime_data: bytes) -> bytes:
             b"",
         )
     )
-    return encode_bundle("/src/tskskinswap-combined.js", payload)
+    if source_format == "bundle":
+        return encode_bundle("/src/tskskinswap-combined.js", payload)
+    return payload
 
 
 def clone_zip_info(source: zipfile.ZipInfo) -> zipfile.ZipInfo:
@@ -123,22 +147,24 @@ def validate_gadget_config(data: bytes) -> None:
 
 def patch_apk(
     input_apk: Path,
-    runtime_path: Path,
+    runtime_path: Path | None,
     output_apk: Path,
     expected_translation_sha256: str | None = None,
     expected_translation_module: str | None = None,
+    expected_translation_format: str | None = None,
     expected_gadget_sha256: str | None = None,
 ) -> dict[str, object]:
     input_apk = input_apk.resolve()
-    runtime_path = runtime_path.resolve()
+    runtime_path = runtime_path.resolve() if runtime_path is not None else None
     output_apk = output_apk.resolve()
     if input_apk == output_apk:
         raise ValueError("output APK must be different from the input APK")
-    if not input_apk.is_file() or not runtime_path.is_file():
+    if not input_apk.is_file() or (runtime_path is not None and not runtime_path.is_file()):
         raise FileNotFoundError("input APK or Android runtime does not exist")
 
-    runtime_data = runtime_path.read_bytes()
-    parse_bundle(runtime_data)
+    runtime_data = runtime_path.read_bytes() if runtime_path is not None else None
+    if runtime_data is not None:
+        parse_bundle(runtime_data)
     output_apk.parent.mkdir(parents=True, exist_ok=True)
     temporary = output_apk.with_suffix(output_apk.suffix + ".tmp")
     temporary.unlink(missing_ok=True)
@@ -157,7 +183,12 @@ def patch_apk(
             validate_gadget_config(source.read(CONFIG_ENTRY))
             translation_data = source.read(SCRIPT_ENTRY)
             gadget_data = source.read(GADGET_ENTRY)
-            translation_bundle = parse_bundle(translation_data)
+            source_format = translation_format(translation_data)
+            if source_format == "bundle":
+                translation_bundle = parse_bundle(translation_data)
+            else:
+                javascript_payload(translation_data)
+                translation_bundle = None
             translation_hash = hashlib.sha256(translation_data).hexdigest()
             gadget_hash = hashlib.sha256(gadget_data).hexdigest()
             if expected_translation_sha256 and not secrets_equal_hash(
@@ -168,17 +199,28 @@ def patch_apk(
                 )
             if (
                 expected_translation_module
-                and translation_bundle.module != expected_translation_module
+                and (
+                    translation_bundle is None
+                    or translation_bundle.module != expected_translation_module
+                )
             ):
                 raise ValueError(
                     "unsupported embedded translation module: "
-                    f"{translation_bundle.module}"
+                    f"{translation_bundle.module if translation_bundle else '<none>'}"
+                )
+            if expected_translation_format and source_format != expected_translation_format:
+                raise ValueError(
+                    f"unsupported embedded translation format: {source_format}"
                 )
             if expected_gadget_sha256 and not secrets_equal_hash(
                 gadget_hash, expected_gadget_sha256
             ):
                 raise ValueError(f"unsupported Frida Gadget: {gadget_hash}")
-            combined_script = combine_bundles(translation_data, runtime_data)
+            combined_script = (
+                combine_scripts(translation_data, runtime_data)
+                if runtime_data is not None
+                else translation_data
+            )
 
             with zipfile.ZipFile(temporary, "w", allowZip64=True) as destination:
                 destination.comment = source.comment
@@ -206,7 +248,7 @@ def patch_apk(
         )
         if unexpected:
             raise RuntimeError(f"APK patch changed unexpected entries: {', '.join(unexpected)}")
-        if before[SCRIPT_ENTRY] == after[SCRIPT_ENTRY]:
+        if runtime_data is not None and before[SCRIPT_ENTRY] == after[SCRIPT_ENTRY]:
             raise RuntimeError("combined Frida script did not change")
         os.replace(temporary, output_apk)
     finally:
@@ -220,7 +262,10 @@ def patch_apk(
         "scriptEntry": SCRIPT_ENTRY,
         "translationBundleSha256": before[SCRIPT_ENTRY],
         "combinedBundleSha256": after[SCRIPT_ENTRY],
-        "runtimeBundleSha256": hashlib.sha256(runtime_data).hexdigest(),
+        "translationFormat": source_format,
+        "runtimeBundleSha256": (
+            hashlib.sha256(runtime_data).hexdigest() if runtime_data is not None else None
+        ),
         "gadgetSha256": gadget_hash,
     }
 
@@ -231,12 +276,15 @@ def secrets_equal_hash(actual: str, expected: str) -> bool:
 
 def main() -> int:
     args = parse_args()
+    if args.translation_only == (args.runtime is not None):
+        raise ValueError("specify either --runtime or --translation-only")
     report = patch_apk(
         args.input_apk,
         args.runtime,
         args.output_apk,
         expected_translation_sha256=args.expected_translation_sha256,
         expected_translation_module=args.expected_translation_module,
+        expected_translation_format=args.expected_translation_format,
         expected_gadget_sha256=args.expected_gadget_sha256,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))

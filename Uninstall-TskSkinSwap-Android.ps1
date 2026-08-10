@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Package = 'jp.co.fanzagames.twinklestarknightsx_a_mod',
+    [string]$Package,
     [switch]$RemoveBundles,
     [switch]$NoRestart
 )
@@ -15,7 +15,7 @@ if (-not (Test-Path $commonTools)) {
 }
 . $commonTools
 
-if ($Package -notmatch '^[A-Za-z0-9._]+$') {
+if ($Package -and $Package -notmatch '^[A-Za-z0-9._]+$') {
     throw 'Invalid Android package name.'
 }
 [void](Set-TskAndroidWorkingDirectory)
@@ -23,6 +23,23 @@ $adbExe = Get-TskAndroidAdb -ToolRoot $toolRoot
 Start-TskAdbServer -AdbExe $adbExe
 
 [void](Wait-TskAuthorizedAndroidDevice -AdbExe $adbExe)
+$supportedPackages = @(
+    'jp.co.fanzagames.twinklestarknightsx_a_mod',
+    'jp.co.fanzagames.twinklestarknightsx_a.mod'
+)
+if (-not $Package) {
+    $installed = @($supportedPackages | Where-Object {
+        ((& $adbExe shell pm path $_ 2>$null) -like 'package:*')
+    })
+    if ($installed.Count -eq 0) {
+        throw 'No supported Android package is installed.'
+    }
+    $withMappings = @($installed | Where-Object {
+        $path = "/sdcard/Android/data/$_/files/tskskinswap/mappings.json"
+        (& $adbExe shell "if [ -f '$path' ]; then echo READY; fi") -eq 'READY'
+    })
+    $Package = if ($withMappings.Count -eq 1) { $withMappings[0] } else { $installed[0] }
+}
 if (-not ((& $adbExe shell pm path $Package 2>$null) -like 'package:*')) {
     throw "Android package is not installed: $Package"
 }
@@ -37,9 +54,12 @@ $pythonExe = Get-TskAndroidPython -ToolRoot $toolRoot
 $source = Get-TskCompatibleSourceApk `
     -ToolRoot $toolRoot `
     -PythonExe $pythonExe `
-    -RequiredVersionName $installedVersionName
+    -RequiredVersionName $installedVersionName `
+    -RequiredPackageName $Package
 $metadata = $source.Metadata
 $sourceApk = $source.Path
+$apkBuilder = Join-Path $toolRoot 'Build-TskSkinSwap-AndroidApk.ps1'
+$restoredApk = Join-Path $toolRoot '.tools\android-output\TskSkinSwap-Android-translation-only.apk'
 if ($installedVersionName -ne [string]$metadata.versionName) {
     throw 'The compatible APK does not match the installed game version. Use a TskSkinSwap package that supports the installed version.'
 }
@@ -47,7 +67,15 @@ if ($installedVersionName -ne [string]$metadata.versionName) {
 $filesRoot = "/sdcard/Android/data/$Package/files"
 $modRoot = "$filesRoot/tskskinswap"
 & $adbExe shell am force-stop $Package | Out-Null
-& $adbExe install -r $sourceApk
+& $apkBuilder `
+    -InputApk $sourceApk `
+    -OutputApk $restoredApk `
+    -ExpectedVersionName $installedVersionName `
+    -TranslationOnly `
+    -SkipRuntimeBuild `
+    -Adb $adbExe
+if ($LASTEXITCODE -ne 0) { throw 'Unable to prepare the restored Android package.' }
+& $adbExe install -r $restoredApk
 if ($LASTEXITCODE -ne 0) {
     throw 'ADB refused the original compatible APK. The installed app was not uninstalled.'
 }

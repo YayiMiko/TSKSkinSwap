@@ -15,9 +15,16 @@ from urllib.parse import quote, urlparse
 
 RELEASES_API = "https://api.github.com/repos/{repository}/releases?per_page=100"
 TRUSTED_REPOSITORY = "anosu/DMM-Mod"
-ASSET_NAME = re.compile(
+LEGACY_ASSET_NAME = re.compile(
     r"^Kurusuta-X\.Mod_(?P<version>[0-9]+(?:\.[0-9]+)*)_patched\.apk$"
 )
+CURRENT_ASSET_NAME = re.compile(r"^twinklestarknights-mod-(?P<code>[0-9]+)\.apk$")
+CURRENT_RELEASE_TAG = re.compile(r"^mod-twinklestarknights-v(?P<code>[0-9]+)$")
+CURRENT_RELEASE_NAME = re.compile(
+    r"^クルスタX Mod v(?P<version>[0-9]+(?:\.[0-9]+)*)$"
+)
+LEGACY_PACKAGE = "jp.co.fanzagames.twinklestarknightsx_a_mod"
+CURRENT_PACKAGE = "jp.co.fanzagames.twinklestarknightsx_a.mod"
 SHA256_DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
 DOWNLOAD_HOSTS = {
     "github.com",
@@ -34,6 +41,7 @@ class SourceAsset:
     url: str
     release_tag: str
     version_name: str
+    package_name: str
 
 
 @dataclass(frozen=True)
@@ -53,6 +61,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--minimum-version-name")
     parser.add_argument("--required-version-name")
+    parser.add_argument("--required-package-name")
+    parser.add_argument("--preferred-package-name")
     return parser.parse_args()
 
 
@@ -64,7 +74,7 @@ def require_https_host(url: str, allowed_hosts: set[str]) -> None:
 
 def load_source_policy(path: Path) -> SourcePolicy:
     document = json.loads(path.read_text(encoding="utf-8"))
-    if document.get("schemaVersion") != 2:
+    if document.get("schemaVersion") != 3:
         raise ValueError("unsupported APK source policy schema")
     repository = str(document.get("sourceRepository", ""))
     if repository != TRUSTED_REPOSITORY:
@@ -82,8 +92,21 @@ def source_asset_from_release(
     release: dict[str, Any], asset: dict[str, Any]
 ) -> SourceAsset:
     name = str(asset.get("name", ""))
-    name_match = ASSET_NAME.fullmatch(name)
-    if name_match is None:
+    legacy_match = LEGACY_ASSET_NAME.fullmatch(name)
+    current_match = CURRENT_ASSET_NAME.fullmatch(name)
+    if legacy_match is not None:
+        version_name = legacy_match.group("version")
+        package_name = LEGACY_PACKAGE
+    elif current_match is not None:
+        tag_match = CURRENT_RELEASE_TAG.fullmatch(str(release.get("tag_name", "")))
+        release_name_match = CURRENT_RELEASE_NAME.fullmatch(str(release.get("name", "")))
+        if tag_match is None or tag_match.group("code") != current_match.group("code"):
+            raise ValueError(f"Kurusuta APK source version does not match its release tag: {name}")
+        if release_name_match is None:
+            raise ValueError(f"Kurusuta APK release name does not contain a game version: {name}")
+        version_name = release_name_match.group("version")
+        package_name = CURRENT_PACKAGE
+    else:
         raise ValueError(f"unexpected Kurusuta APK asset name: {name}")
     digest_match = SHA256_DIGEST.fullmatch(str(asset.get("digest", "")))
     if digest_match is None:
@@ -102,7 +125,8 @@ def source_asset_from_release(
         sha256=digest_match.group(1).lower(),
         url=url,
         release_tag=tag,
-        version_name=name_match.group("version"),
+        version_name=version_name,
+        package_name=package_name,
     )
 
 
@@ -110,8 +134,10 @@ def select_source_asset(
     releases: list[dict[str, Any]],
     minimum_version_name: str | None = None,
     required_version_name: str | None = None,
+    required_package_name: str | None = None,
+    preferred_package_name: str | None = None,
 ) -> SourceAsset:
-    candidates: list[tuple[tuple[int, ...], dict[str, Any], dict[str, Any]]] = []
+    candidates: list[tuple[tuple[int, ...], SourceAsset]] = []
     for release in releases:
         if release.get("draft") or release.get("prerelease"):
             continue
@@ -119,11 +145,31 @@ def select_source_asset(
         if not isinstance(assets, list):
             continue
         for asset in assets:
-            match = ASSET_NAME.fullmatch(str(asset.get("name", "")))
-            if match:
-                candidates.append((version_key(match.group("version")), release, asset))
+            name = str(asset.get("name", ""))
+            if LEGACY_ASSET_NAME.fullmatch(name) or CURRENT_ASSET_NAME.fullmatch(name):
+                source = source_asset_from_release(release, asset)
+                candidates.append((version_key(source.version_name), source))
     if not candidates:
         raise ValueError("no standard Kurusuta APK was found in the trusted repository")
+
+    if required_package_name:
+        if required_package_name not in {LEGACY_PACKAGE, CURRENT_PACKAGE}:
+            raise ValueError(f"unsupported required APK package: {required_package_name}")
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate[1].package_name == required_package_name
+        ]
+        if not candidates:
+            raise ValueError(
+                "anosu/DMM-Mod does not contain the required Kurusuta package "
+                f"({required_package_name})"
+            )
+    if preferred_package_name and preferred_package_name not in {
+        LEGACY_PACKAGE,
+        CURRENT_PACKAGE,
+    }:
+        raise ValueError(f"unsupported preferred APK package: {preferred_package_name}")
 
     if required_version_name:
         required_key = version_key(required_version_name)
@@ -133,8 +179,18 @@ def select_source_asset(
                 "anosu/DMM-Mod does not contain the installed game version "
                 f"({required_version_name})"
             )
-    _, latest_release, latest_asset = max(candidates, key=lambda candidate: candidate[0])
-    latest = source_asset_from_release(latest_release, latest_asset)
+    # Keep an already-installed package on equal versions. Fresh installations
+    # use the refactored publication track used by the repository's Latest release.
+    _, latest = max(
+        candidates,
+        key=lambda candidate: (
+            candidate[0],
+            candidate[1].package_name == preferred_package_name
+            if preferred_package_name
+            else False,
+            candidate[1].package_name == CURRENT_PACKAGE,
+        ),
+    )
     if minimum_version_name and version_key(latest.version_name) < version_key(
         minimum_version_name
     ):
@@ -227,6 +283,8 @@ def main() -> int:
         fetch_releases(policy.repository),
         args.minimum_version_name,
         args.required_version_name,
+        args.required_package_name,
+        args.preferred_package_name,
     )
     destination = args.output_dir.resolve() / asset.name
     print(f"Compatible APK: {asset.name} ({asset.release_tag})", file=sys.stderr)
@@ -241,6 +299,7 @@ def main() -> int:
         "size": asset.size,
         "sha256": asset.sha256,
         "versionName": asset.version_name,
+        "packageName": asset.package_name,
         "sourceUrl": asset.url,
     }
     metadata_path = args.output_dir.resolve() / "source-apk.json"
