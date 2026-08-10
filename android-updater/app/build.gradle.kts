@@ -57,6 +57,9 @@ android {
             project.findProperty("sampleDex")?.toString()?.let { sample ->
                 test.systemProperty("tskskinswap.sampleDex", sample)
             }
+            project.findProperty("legacyDex")?.toString()?.let { sample ->
+                test.systemProperty("tskskinswap.legacyDex", sample)
+            }
         }
     }
 }

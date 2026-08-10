@@ -240,10 +240,12 @@ public final class MainActivity extends Activity {
         if (selected.alreadyPatched) {
             sourceCard.setText("✓ MOD 版已经安装\n\n版本　" + selected.versionName
                     + "（" + selected.versionCode + "）\n状态　可以开始游戏");
+            findButton.setText("更新 MOD");
+            findButton.setOnClickListener(view -> beginPatch());
             patchButton.setText("打开闪耀星骑士");
             patchButton.setOnClickListener(view -> openGame());
             patchButton.setEnabled(true);
-            status.setText("首次进入游戏时，请按游戏提示完成资源下载。");
+            status.setText("更新器有新版本时，可以点击“更新 MOD”后覆盖安装。");
             return;
         }
         sourceCard.setText("✓ 已找到闪耀星骑士官方版\n\n版本　" + selected.versionName

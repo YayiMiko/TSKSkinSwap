@@ -437,6 +437,10 @@ Il2Cpp.perform(() => {
     const persistentDataPath = application.method("get_persistentDataPath").invoke();
     root = `${stringValue(persistentDataPath)}/tskskinswap`;
     try {
+      Il2Cpp.corlib
+        .class("System.IO.Directory")
+        .method("CreateDirectory", 1)
+        .invoke(Il2Cpp.string(root));
       const currentLog = new File(`${root}/runtime.log`, "w");
       currentLog.close();
     } catch {
