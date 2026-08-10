@@ -18,11 +18,12 @@ try {
     }
     foreach ($messageKey in @(
         'readyForFinalInstall',
+        'readyForSignatureMigration',
         'compatibleAppUpdated',
         'installationCompleted'
     )) {
         $message = @(Get-TskAndroidUserMessage -Key $messageKey -Fallback @('fallback')) -join "`n"
-        if ($message -eq 'fallback' -or $message -notmatch 'Enter|BAT|MOD') {
+        if ($message -eq 'fallback' -or $message -notmatch 'Enter|BAT|MOD|YES') {
             throw "The Chinese Android workflow message is incomplete: $messageKey"
         }
     }

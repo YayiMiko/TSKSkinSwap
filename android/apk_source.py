@@ -179,9 +179,8 @@ def select_source_asset(
                 "anosu/DMM-Mod does not contain the installed game version "
                 f"({required_version_name})"
             )
-    # Prefer the established package when both publication tracks contain the
-    # same game version. It can update existing TskSkinSwap installations in
-    # place and therefore preserves the large Android data directory.
+    # Keep an already-installed package on equal versions. Fresh installations
+    # use the refactored publication track used by the repository's Latest release.
     _, latest = max(
         candidates,
         key=lambda candidate: (
@@ -189,7 +188,7 @@ def select_source_asset(
             candidate[1].package_name == preferred_package_name
             if preferred_package_name
             else False,
-            candidate[1].package_name == LEGACY_PACKAGE,
+            candidate[1].package_name == CURRENT_PACKAGE,
         ),
     )
     if minimum_version_name and version_key(latest.version_name) < version_key(

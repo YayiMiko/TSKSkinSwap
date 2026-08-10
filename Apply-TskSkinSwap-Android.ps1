@@ -82,41 +82,106 @@ foreach ($candidate in @($legacyPackage, $currentPackage)) {
 }
 
 function Install-TskPatchedApk {
+    param([switch]$ReplaceDifferentSignature)
+
+    $backupRoot = "/sdcard/Download/TskSkinSwap-package-migration-$package"
+    $packageFiles = "/sdcard/Android/data/$package/files"
+    if ($ReplaceDifferentSignature) {
+        $sourceReady = & $adbExe shell "if [ -d '$packageFiles' ]; then echo READY; fi"
+        $backupReady = & $adbExe shell "if [ -d '$backupRoot' ]; then echo READY; fi"
+        if ($sourceReady -eq 'READY' -and $backupReady -eq 'READY') {
+            throw "Both the live data and a migration backup exist. Nothing was removed. Check $backupRoot before retrying."
+        }
+        if ($sourceReady -eq 'READY') {
+            Write-Host 'Moving the existing game data to a temporary safe location on the phone...'
+            & $adbExe shell "mkdir -p '/sdcard/Download'; mv '$packageFiles' '$backupRoot'" | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Unable to preserve the existing Android game data before replacing the signed app.'
+            }
+        }
+        & $adbExe uninstall $package | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            & $adbExe shell "mkdir -p '/sdcard/Android/data/$package'; if [ -d '$backupRoot' ]; then mv '$backupRoot' '$packageFiles'; fi" | Out-Null
+            throw 'Android refused to remove the differently signed compatible app. Its external game data was restored.'
+        }
+    }
+
     $previousPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        $output = @(& $adbExe install -r $patchedApk 2>&1)
+        $installArguments = if ($ReplaceDifferentSignature) {
+            @('install', $patchedApk)
+        } else {
+            @('install', '-r', $patchedApk)
+        }
+        $output = @(& $adbExe @installArguments 2>&1)
         $exitCode = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousPreference
     }
     if ($exitCode -ne 0) {
         $reason = ($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
-        if ($reason -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
-            $marker = "/sdcard/Android/data/$package/files/tskskinswap/$installerMarkerName"
-            & $adbExe shell "rm -f '$marker'" 2>$null | Out-Null
-            throw "The installed compatible app uses a different signature. It was not uninstalled and its data is safe. Run the latest BAT again; it will use a side-by-side compatible package and reuse the existing game cache.`n$reason"
+        if ($ReplaceDifferentSignature) {
+            & $adbExe install $resolvedSourceApk | Out-Null
+            $rollbackInstalled = $LASTEXITCODE -eq 0
+            & $adbExe shell "mkdir -p '/sdcard/Android/data/$package'; rm -rf '$packageFiles'; if [ -d '$backupRoot' ]; then mv '$backupRoot' '$packageFiles'; fi" | Out-Null
+            if ($rollbackInstalled) {
+                throw "The patched APK could not be installed. The original compatible app and external game data were restored.`n$reason"
+            }
+            throw "The patched APK and automatic rollback both failed. The game-data backup remains at $backupRoot.`n$reason"
         }
         throw "ADB refused the patched APK. The existing app was not uninstalled.`n$reason"
     }
     $output | Write-Host
+    if ($ReplaceDifferentSignature) {
+        & $adbExe shell "mkdir -p '/sdcard/Android/data/$package'; rm -rf '$packageFiles'; if [ -d '$backupRoot' ]; then mv '$backupRoot' '$packageFiles'; fi" | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "The patched APK was installed, but the game data could not be restored. It remains at $backupRoot."
+        }
+    }
     $markerRoot = "/sdcard/Android/data/$package/files/tskskinswap"
     & $adbExe shell "mkdir -p '$markerRoot'; touch '$markerRoot/$installerMarkerName'" | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw 'The patched APK was installed, but its installation marker could not be written.'
     }
+    if ($ReplaceDifferentSignature -and
+        $installedVersions.ContainsKey($legacyPackage) -and
+        (Test-TskPackageInstalledByThisTool -Name $legacyPackage)) {
+        Write-Host 'Removing the obsolete side-by-side test app...'
+        & $adbExe uninstall $legacyPackage | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'The obsolete side-by-side test app could not be removed automatically.'
+        }
+    }
 }
 
 function Confirm-TskPhoneReadyForInstall {
-    Write-TskAndroidUserMessage -Key 'readyForFinalInstall' -Fallback @(
-        '',
-        '================ ACTION REQUIRED ON YOUR PHONE ================',
-        'The resources are ready. Unlock the phone and keep the screen on.',
-        'The phone may ask for permission to install through USB. Allow it.',
-        'When the phone is ready, return to this window and press Enter.',
-        '================================================================'
-    )
-    [void](Read-Host)
+    param([switch]$ReplaceDifferentSignature)
+    if ($ReplaceDifferentSignature) {
+        Write-TskAndroidUserMessage -Key 'readyForSignatureMigration' -Fallback @(
+            '',
+            '================ SIGNATURE MIGRATION REQUIRED ================',
+            'Android cannot overwrite the installed app because its signature is different.',
+            'The installer will move the large external game data to a safe location, replace the app, and move the data back.',
+            'The 6 GB game data will not be downloaded again, but private app settings may be reset.',
+            'Type YES and press Enter to continue, or close this window to cancel.',
+            '================================================================'
+        )
+        $confirmation = Read-Host
+        if ($confirmation -cne 'YES') {
+            throw 'Signature migration was cancelled. No application or game data was changed.'
+        }
+    } else {
+        Write-TskAndroidUserMessage -Key 'readyForFinalInstall' -Fallback @(
+            '',
+            '================ ACTION REQUIRED ON YOUR PHONE ================',
+            'The resources are ready. Unlock the phone and keep the screen on.',
+            'The phone may ask for permission to install through USB. Allow it.',
+            'When the phone is ready, return to this window and press Enter.',
+            '================================================================'
+        )
+        [void](Read-Host)
+    }
     [void](Wait-TskAuthorizedAndroidDevice -AdbExe $adbExe)
 }
 
@@ -129,26 +194,6 @@ function Start-TskAndroidGame {
     }
 }
 
-function Copy-TskReusableAndroidData {
-    param(
-        [Parameter(Mandatory = $true)][string]$SourcePackage,
-        [Parameter(Mandatory = $true)][string]$DestinationPackage
-    )
-    if ($SourcePackage -eq $DestinationPackage) { return }
-    Write-Host 'Copying the existing Unity cache and downloaded MOD resources to the new app...'
-    $sourceFiles = "/sdcard/Android/data/$SourcePackage/files"
-    $destinationFiles = "/sdcard/Android/data/$DestinationPackage/files"
-    $command = @"
-mkdir -p '$destinationFiles/UnityCache' '$destinationFiles/tskskinswap/bundles'
-if [ -d '$sourceFiles/UnityCache' ]; then cp -R '$sourceFiles/UnityCache/.' '$destinationFiles/UnityCache/'; fi
-if [ -d '$sourceFiles/tskskinswap/bundles' ]; then cp -R '$sourceFiles/tskskinswap/bundles/.' '$destinationFiles/tskskinswap/bundles/'; fi
-"@ -replace "`r?`n", '; '
-    & $adbExe shell $command | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Unable to copy the existing Android game cache to the new compatible app.'
-    }
-}
-
 if (-not $DryRun) {
     if ($SourceApk) {
         if ($installedVersions.Count -eq 0) {
@@ -158,18 +203,9 @@ if (-not $DryRun) {
         $package = if ($installedVersions.ContainsKey($legacyPackage)) { $legacyPackage } else { $currentPackage }
         $targetPackageVersion = [string]$installedVersions[$package]
     } else {
-        $currentPackageOwned = $installedVersions.ContainsKey($currentPackage) -and
-            (Test-TskPackageInstalledByThisTool -Name $currentPackage)
-        $preferredPackage = if ($installedVersions.ContainsKey($legacyPackage)) {
-            $legacyPackage
-        } elseif ($currentPackageOwned) {
+        $preferredPackage = if ($installedVersions.ContainsKey($currentPackage)) {
             $currentPackage
-        } else {
-            $null
-        }
-        $requiredPackage = if ($installedVersions.ContainsKey($currentPackage) -and
-            -not $currentPackageOwned -and
-            -not $installedVersions.ContainsKey($legacyPackage)) {
+        } elseif ($installedVersions.ContainsKey($legacyPackage)) {
             $legacyPackage
         } else {
             $null
@@ -185,7 +221,6 @@ if (-not $DryRun) {
             -ToolRoot $toolRoot `
             -PythonExe $pythonExe `
             -MinimumVersionName $minimumVersion `
-            -RequiredPackageName $requiredPackage `
             -PreferredPackageName $preferredPackage
         $resolvedSourceApk = $source.Path
         $targetPackageVersion = [string]$source.Metadata.versionName
@@ -209,21 +244,14 @@ if (-not $DryRun) {
     if ($packageWasInstalled) {
         & $adbExe shell am force-stop $package | Out-Null
     }
+    $requiresSignatureMigration = $packageWasInstalled -and
+        $package -eq $currentPackage -and
+        -not (Test-TskPackageInstalledByThisTool -Name $currentPackage)
 
     if (-not $packageWasInstalled -or
         [version]$targetPackageVersion -gt [version]$installedPackageVersion) {
-        Confirm-TskPhoneReadyForInstall
-        Install-TskPatchedApk
-        if (-not $packageWasInstalled -and $installedVersions.Count -gt 0) {
-            $migrationSource = if ($installedVersions.ContainsKey($legacyPackage)) {
-                $legacyPackage
-            } else {
-                $currentPackage
-            }
-            Copy-TskReusableAndroidData `
-                -SourcePackage $migrationSource `
-                -DestinationPackage $package
-        }
+        Confirm-TskPhoneReadyForInstall -ReplaceDifferentSignature:$requiresSignatureMigration
+        Install-TskPatchedApk -ReplaceDifferentSignature:$requiresSignatureMigration
         Start-TskAndroidGame
         Write-TskAndroidUserMessage `
             -Key 'compatibleAppUpdated' `
@@ -237,10 +265,10 @@ if (-not $DryRun) {
         exit 10
     }
 } else {
-    $package = if ($installedVersions.ContainsKey($legacyPackage)) {
-        $legacyPackage
-    } elseif ($installedVersions.ContainsKey($currentPackage)) {
+    $package = if ($installedVersions.ContainsKey($currentPackage)) {
         $currentPackage
+    } elseif ($installedVersions.ContainsKey($legacyPackage)) {
+        $legacyPackage
     } else {
         throw 'No supported Android package is installed.'
     }
@@ -276,8 +304,8 @@ if ($installerExitCode -ne 0 -or $DryRun) {
     exit $installerExitCode
 }
 
-Confirm-TskPhoneReadyForInstall
-Install-TskPatchedApk
+Confirm-TskPhoneReadyForInstall -ReplaceDifferentSignature:$requiresSignatureMigration
+Install-TskPatchedApk -ReplaceDifferentSignature:$requiresSignatureMigration
 if (-not $NoRestart) {
     Start-TskAndroidGame
     Write-TskAndroidUserMessage `

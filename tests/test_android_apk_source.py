@@ -73,7 +73,7 @@ class AndroidApkSourceTests(unittest.TestCase):
         self.assertEqual("01.03.06", asset.version_name)
         self.assertEqual("jp.co.fanzagames.twinklestarknightsx_a.mod", asset.package_name)
 
-    def test_prefers_existing_package_for_equal_game_version(self) -> None:
+    def test_uses_refactored_package_by_default_for_equal_game_version(self) -> None:
         legacy = {
             "tag_name": "v2026.08.10",
             "name": "Mod v2026.08.10",
@@ -82,8 +82,20 @@ class AndroidApkSourceTests(unittest.TestCase):
             "assets": [apk_asset("01.03.06")],
         }
         asset = select_source_asset([current_release("01.03.06", "198"), legacy])
+        self.assertEqual("twinklestarknights-mod-198.apk", asset.name)
+        self.assertEqual("jp.co.fanzagames.twinklestarknightsx_a.mod", asset.package_name)
+
+    def test_prefers_installed_legacy_package_on_equal_version(self) -> None:
+        legacy = {
+            "tag_name": "v2026.08.10",
+            "name": "Mod v2026.08.10",
+            "assets": [apk_asset("01.03.06")],
+        }
+        asset = select_source_asset(
+            [current_release("01.03.06", "198"), legacy],
+            preferred_package_name="jp.co.fanzagames.twinklestarknightsx_a_mod",
+        )
         self.assertEqual("Kurusuta-X.Mod_01.03.06_patched.apk", asset.name)
-        self.assertEqual("jp.co.fanzagames.twinklestarknightsx_a_mod", asset.package_name)
 
     def test_can_require_refactored_package_for_restore(self) -> None:
         legacy = {
