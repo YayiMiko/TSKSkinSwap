@@ -38,17 +38,15 @@ PC 1.3.0 和 Android 0.5.0 均只替换“通常攻击 2”。首次安装或游
 
 首次从官方版切换到 MOD 版时，因为两者签名不同，游戏资源需要重新下载。安装成功后请保留更新器；以后本 MOD 发布新版时，覆盖安装新版更新器，再点击“更新 MOD”即可。详细说明见 [Android 版说明](README.android.md)。
 
-### Android 电脑辅助版 0.4.0（旧版）
+### Android 电脑辅助版 0.4.0（已停止支持）
 
-[下载 Android 电脑辅助版 0.4.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/v1.3.0)
-
-需要 Windows 电脑、数据线和 USB 调试，可继续作为旧设备的备用方案。
+该版本依赖的兼容安装包后来更换了包名和签名，当前可能无法安装或更新，不再推荐使用。历史文件仅保留在旧 Release 中作为归档；Android 用户请使用上面的手机独立版 0.5.0。
 
 ## 游戏更新后
 
 PC 版先正常启动游戏完成更新，然后关闭游戏并运行 `Apply-TskSkinSwap.bat`。
 
-Android 手机独立版遇到官方游戏更新时，先不要卸载 MOD 或更新器。打开 MOD 更新器检查；如果尚未找到新版官方安装包，请保留当前游戏并等待本项目更新说明。Android 电脑辅助版仍按旧流程连接手机后重新运行 `Apply-TskSkinSwap-Android.bat`。
+Android 手机独立版遇到官方游戏更新时，先不要卸载 MOD 或更新器。打开 MOD 更新器检查；如果尚未找到新版官方安装包，请保留当前游戏并等待本项目更新说明。
 
 ## 常见问题
 
@@ -60,13 +58,13 @@ Android 首次请求某个角色的资源时，如果加载尚未完成，本次
 
 ### 下载中断
 
-PC 或 Android 电脑辅助版重新运行安装 BAT；已经完成的文件会被复用。Android 手机独立版重新打开更新器并再次操作即可。
+PC 版重新运行安装 BAT，已经完成的文件会被复用。Android 手机独立版重新打开更新器并再次操作即可。
 
 ### 如何恢复原版
 
 PC 版：完全关闭游戏后运行 `Uninstall-TskSkinSwap.bat`。选择 `Complete uninstall` 会删除 MOD、下载资源和本地工具；选择 `Disable only` 则保留资源，方便之后快速恢复。
 
-Android 手机独立版：卸载 MOD 版游戏，再通过 DMM GAMES STORE 安装官方版。Android 电脑辅助版仍可连接并授权手机后运行 `Uninstall-TskSkinSwap-Android.bat`。
+Android 手机独立版：卸载 MOD 版游戏，再通过 DMM GAMES STORE 安装官方版。
 
 ## 资源说明
 

@@ -23,7 +23,7 @@ To upgrade from an older PC release, you do not need to uninstall it. Close the 
 
 Install the official game through DMM GAMES STORE first, then install `TskSkinSwap-Android-Phone-v0.5.0.apk` from [Android 0.5.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/android-v0.5.0). Open the updater and follow its prompts; no Windows PC, USB debugging, or root access is required. See [the Android instructions](README.android.md).
 
-The first switch from the official app requires reinstalling the game and downloading its resources again because the signatures differ. Keep the updater installed so later mod versions can update the game with the same device-local signing key. The PC-assisted Android 0.4.0 release remains available as a fallback.
+The first switch from the official app requires reinstalling the game and downloading its resources again because the signatures differ. Keep the updater installed so later mod versions can update the game with the same device-local signing key. The PC-assisted Android 0.4.0 release is no longer supported because its compatible APK source changed package identity and signing certificate; its files remain archived but should not be used for new installations.
 
 ## Uninstall
 

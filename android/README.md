@@ -2,11 +2,11 @@
 
 ## Current Status
 
-Android 0.4.0 is the current formal Android release. It dynamically discovers the latest compatible APK. A phone-only installer is under development; the current flow still requires a Windows PC and USB debugging.
+Android 0.4.0 is a retired PC-assisted release. Its compatible APK source later changed package identity and signing certificate, so it is no longer reliable for installation or updates. The current formal Android release is the phone-only updater 0.5.0.
 
 ## Installation Architecture
 
-`Apply-TskSkinSwap-Android.bat` now performs the complete PC-assisted flow without root access:
+The retained `Apply-TskSkinSwap-Android.bat` implements the retired PC-assisted flow without root access:
 
 1. Query `anosu/DMM-Mod` releases for the newest standard Kurusuta APK and validate the downloaded file against GitHub's size and SHA-256 metadata.
 2. Validate the package name, version, signer, Frida Gadget, and embedded translation script.
