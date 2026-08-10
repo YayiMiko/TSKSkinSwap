@@ -22,6 +22,7 @@ interface PendingAsset {
   mapping: CharacterMapping;
   generation: number;
   dependencyDownload: Il2Cpp.ValueType;
+  dependencyReleased: boolean;
   assetLoad: Il2Cpp.ValueType | null;
 }
 
@@ -45,6 +46,7 @@ const mappings = new Map<string, CharacterMapping>();
 const transformAssets = new Map<string, Il2Cpp.Object>();
 const transformDataByCharacter = new Map<string, Il2Cpp.Object>();
 const transformStateByCharacter = new Map<string, Il2Cpp.Object>();
+const transformLoadHandles = new Map<string, Il2Cpp.ValueType>();
 const pendingAssets = new Map<string, PendingAsset>();
 const completionScheduled = new Set<string>();
 const activeOverrides = new Map<string, OverrideRequest[]>();
@@ -57,10 +59,10 @@ const excludedCharacterIds = new Set(["1141001"]);
 let root = fallbackRoot;
 let activeManagerHandle = "";
 let assetGeneration = 0;
-let skeletonAddressables: Il2Cpp.Class | null = null;
 let unityAddressables: Il2Cpp.Class | null = null;
 let skeletonDataAssetClass: Il2Cpp.Class | null = null;
-let cancellationTokenNone: Il2Cpp.ValueType | null = null;
+let releaseDependencyHandleMethod: Il2Cpp.Method<void> | null = null;
+let releaseSkeletonHandleMethod: Il2Cpp.Method<void> | null = null;
 let dynamicMappingsEnabled = false;
 
 function appendLog(message: string): void {
@@ -129,7 +131,9 @@ function mappingForCharacter(characterId: string): CharacterMapping | undefined 
   if (existing !== undefined) {
     return existing;
   }
-  if (!dynamicMappingsEnabled || !/^\d{6,8}$/.test(characterId)) {
+  // Playable character IDs in the catalog are seven digits beginning with 1.
+  // LoadCutin also receives battle-only object IDs, which must not be treated as characters.
+  if (!dynamicMappingsEnabled || !/^1\d{6}$/.test(characterId)) {
     return undefined;
   }
   const mapping: CharacterMapping = {
@@ -150,20 +154,6 @@ function stringValue(value: unknown): string {
     return value.content ?? "";
   }
   return String(value ?? "");
-}
-
-function getSkeletonAddressables(): Il2Cpp.Class {
-  if (skeletonAddressables === null) {
-    throw new Error("Skeleton Addressables wrapper is not initialized");
-  }
-  return skeletonAddressables;
-}
-
-function getCancellationTokenNone(): Il2Cpp.ValueType {
-  if (cancellationTokenNone === null) {
-    throw new Error("Cancellation token is not initialized");
-  }
-  return cancellationTokenNone;
 }
 
 function animationName(animation: Il2Cpp.Object): string {
@@ -206,14 +196,36 @@ function ensureAnimationAliases(skeletonData: Il2Cpp.Object, characterId: string
   }
 }
 
-function releaseAddressable(path: string): void {
+function releaseDependencyHandle(handle: Il2Cpp.ValueType, characterId: string): void {
   try {
-    getSkeletonAddressables()
-      .method("ReleaseCache", 1)
-      .overload("System.String")
-      .invoke(Il2Cpp.string(path));
+    if (releaseDependencyHandleMethod === null) {
+      throw new Error("dependency release method is unavailable");
+    }
+    releaseDependencyHandleMethod.invoke(handle);
   } catch (error) {
-    appendLog(`Failed to release Addressable ${path}: ${String(error)}`);
+    appendLog(`Failed to release dependency handle for ${characterId}: ${String(error)}`);
+  }
+}
+
+function releaseSkeletonHandle(handle: Il2Cpp.ValueType, characterId: string): void {
+  try {
+    if (releaseSkeletonHandleMethod === null) {
+      throw new Error("skeleton release method is unavailable");
+    }
+    releaseSkeletonHandleMethod.invoke(handle);
+  } catch (error) {
+    appendLog(`Failed to release transform handle for ${characterId}: ${String(error)}`);
+  }
+}
+
+function releasePending(pending: PendingAsset): void {
+  if (!pending.dependencyReleased) {
+    releaseDependencyHandle(pending.dependencyDownload, pending.mapping.characterId);
+    pending.dependencyReleased = true;
+  }
+  if (pending.assetLoad !== null) {
+    releaseSkeletonHandle(pending.assetLoad, pending.mapping.characterId);
+    pending.assetLoad = null;
   }
 }
 
@@ -221,13 +233,16 @@ function abandonPending(mapping: CharacterMapping, generation: number): void {
   const pending = pendingAssets.get(mapping.characterId);
   if (pending !== undefined && pending.generation === generation) {
     pendingAssets.delete(mapping.characterId);
-    releaseAddressable(mapping.transformSkeletonAsset);
+    releasePending(pending);
   }
 }
 
 function activateManager(handle: string): void {
   if (activeManagerHandle === handle) {
     return;
+  }
+  if (activeManagerHandle !== "") {
+    releasePreparedTransforms("Cutin manager change");
   }
   activeManagerHandle = handle;
   appendLog(`Activated Cutin manager ${handle}; generation=${assetGeneration}.`);
@@ -282,6 +297,8 @@ function applyTemporaryFields(request: OverrideRequest): void {
 }
 
 function releasePreparedTransforms(reason: string): void {
+  assetGeneration += 1;
+  completionScheduled.clear();
   removeExpiredOverrides();
   for (const requests of activeOverrides.values()) {
     for (const request of requests) {
@@ -294,14 +311,17 @@ function releasePreparedTransforms(reason: string): void {
   }
   activeOverrides.clear();
 
-  let released = 0;
-  for (const characterId of transformAssets.keys()) {
-    const mapping = mappings.get(characterId);
-    if (mapping !== undefined) {
-      releaseAddressable(mapping.transformSkeletonAsset);
-      released += 1;
-    }
+  for (const pending of pendingAssets.values()) {
+    releasePending(pending);
   }
+  pendingAssets.clear();
+
+  let released = 0;
+  for (const [characterId, handle] of transformLoadHandles) {
+    releaseSkeletonHandle(handle, characterId);
+    released += 1;
+  }
+  transformLoadHandles.clear();
   transformAssets.clear();
   transformDataByCharacter.clear();
   transformStateByCharacter.clear();
@@ -345,27 +365,10 @@ function beginTransformLoad(mapping: CharacterMapping): void {
     mapping,
     generation: assetGeneration,
     dependencyDownload,
+    dependencyReleased: false,
     assetLoad: null,
   });
   appendLog(`Requested transform dependencies for character ${mapping.characterId}.`);
-}
-
-function findAddressableAsset(path: string): Il2Cpp.Object | null {
-  const cache = getSkeletonAddressables().method("GetCache", 0).invoke() as Il2Cpp.Object;
-  const count = cache.method("get_Count").invoke() as number;
-  for (let index = 0; index < count; index += 1) {
-    const entry = cache.method("get_Item", 1).invoke(index) as Il2Cpp.Object;
-    if (entry.isNull()) {
-      continue;
-    }
-    const entryPath = stringValue(entry.method("get_Path").invoke());
-    if (entryPath !== path) {
-      continue;
-    }
-    const asset = entry.method("get_Value").invoke() as Il2Cpp.Object;
-    return asset.isNull() ? null : asset;
-  }
-  return null;
 }
 
 function finalizeTransformLoad(mapping: CharacterMapping, generation: number): boolean {
@@ -388,6 +391,8 @@ function finalizeTransformLoad(mapping: CharacterMapping, generation: number): b
     if (!dependenciesReady) {
       return false;
     }
+    releaseDependencyHandle(pending.dependencyDownload, mapping.characterId);
+    pending.dependencyReleased = true;
     if (unityAddressables === null || skeletonDataAssetClass === null) {
       throw new Error("Unity Addressables asset loader is unavailable");
     }
@@ -420,6 +425,7 @@ function finalizeTransformLoad(mapping: CharacterMapping, generation: number): b
   transformAssets.set(mapping.characterId, transformAsset);
   transformDataByCharacter.set(mapping.characterId, transformData);
   transformStateByCharacter.set(mapping.characterId, transformStateData);
+  transformLoadHandles.set(mapping.characterId, pending.assetLoad);
   retainedObjects.push(transformAsset, transformData, transformStateData);
   pendingAssets.delete(mapping.characterId);
   appendLog(`Transform Addressable ready for character ${mapping.characterId}.`);
@@ -500,17 +506,26 @@ Il2Cpp.perform(() => {
     const skeletonDataAsset = spineUnity.class("Spine.Unity.SkeletonDataAsset");
     skeletonDataAssetClass = skeletonDataAsset;
     const skeletonGraphic = spineUnity.class("Spine.Unity.SkeletonGraphic");
-    skeletonAddressables = Il2Cpp.domain
-      .assembly("Assembly-CSharp")
-      .image.class("AddressableWrapper`1")
-      .inflate(skeletonDataAsset);
     unityAddressables = Il2Cpp.domain
       .assembly("Unity.Addressables")
       .image.class("UnityEngine.AddressableAssets.Addressables");
-    cancellationTokenNone = Il2Cpp.corlib
-      .class("System.Threading.CancellationToken")
-      .alloc()
-      .unbox();
+    const releaseMethods = unityAddressables.methods.filter(
+      (method) => method.name === "Release" && method.parameterCount === 1,
+    );
+    releaseDependencyHandleMethod = releaseMethods.find(
+      (method) =>
+        !method.isGeneric &&
+        method.parameters[0].type.name ===
+          "UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle",
+    ) as Il2Cpp.Method<void> | undefined ?? null;
+    const genericHandleRelease = releaseMethods.find(
+      (method) =>
+        method.isGeneric && method.parameters[0].type.name.includes("AsyncOperationHandle"),
+    );
+    if (genericHandleRelease === undefined || releaseDependencyHandleMethod === null) {
+      throw new Error("Addressables release methods are unavailable");
+    }
+    releaseSkeletonHandleMethod = genericHandleRelease.inflate<void>(skeletonDataAsset);
     const pictureBookView = Il2Cpp.domain
       .assembly("Assembly-CSharp")
       .image.class("PictureBookUnitProfileRootView");
