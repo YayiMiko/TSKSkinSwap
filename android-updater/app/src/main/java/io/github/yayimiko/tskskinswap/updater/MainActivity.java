@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private ApkCandidate selected;
     private Intent incomingIntent;
+    private boolean waitingForStoragePermission;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -55,6 +56,15 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         incomingIntent = intent;
         beginDiscovery();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (waitingForStoragePermission && Environment.isExternalStorageManager()) {
+            waitingForStoragePermission = false;
+            beginDiscovery();
+        }
     }
 
     @Override
@@ -98,8 +108,7 @@ public final class MainActivity extends Activity {
         body.addView(header, fullWidth());
 
         TextView intro = text(
-                "这是《闪耀星骑士》攻击动画替换 MOD。角色的“通常攻击 2”会替换为对应的成人版变身动画，"
-                        + "“通常攻击 1”保持原样。",
+                "闪耀星骑士攻击动画替换 MOD",
                 16,
                 TEXT);
         intro.setPadding(0, dp(18), 0, dp(22));
@@ -113,7 +122,7 @@ public final class MainActivity extends Activity {
         sourceCard.setElevation(dp(2));
         body.addView(sourceCard, fullWidth());
 
-        findButton = primaryButton("开始自动查找");
+        findButton = primaryButton("检测闪耀星骑士");
         body.addView(findButton, spaced(14));
 
         patchButton = primaryButton("制作并安装 MOD");
@@ -162,21 +171,22 @@ public final class MainActivity extends Activity {
         if (!Environment.isExternalStorageManager()) {
             selected = null;
             patchButton.setEnabled(false);
-            sourceCard.setText("先把查找安装包的权限交给我吧。\n\n"
-                    + "点击“允许自动查找”，在下一页打开本更新器的文件访问权限，然后返回这里。");
-            findButton.setText("允许自动查找");
+            sourceCard.setText("先允许我检测手机中的闪耀星骑士。\n\n"
+                    + "点击“允许自动检测”，在下一页打开本更新器的文件访问权限，然后返回这里。");
+            findButton.setText("允许自动检测");
             findButton.setOnClickListener(view -> {
+                waitingForStoragePermission = true;
                 Intent permission = new Intent(
                         Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:" + getPackageName()));
                 startActivity(permission);
             });
-            status.setText("这个权限只用于寻找你已经下载的官方安装包。");
+            status.setText("授权完成后会自动返回检测，不需要关闭更新器。");
             return;
         }
-        findButton.setText("重新检查安装包");
+        findButton.setText("重新检测游戏");
         findButton.setOnClickListener(view -> beginDiscovery());
-        setBusy(true, "我正在检查已安装的游戏和 Download 文件夹……");
+        setBusy(true, "正在检测手机中的闪耀星骑士……");
         Intent intent = incomingIntent;
         incomingIntent = null;
         executor.execute(() -> {
@@ -196,7 +206,7 @@ public final class MainActivity extends Activity {
             patchButton.setEnabled(false);
             sourceCard.setText("还没有找到已安装的官方版。\n\n"
                     + "首次使用时，请回到 DMM GAMES STORE，把刚下载好的闪耀星骑士完成安装。"
-                    + "看到手机桌面出现游戏图标后，再回到这里点“重新检查安装包”。");
+                    + "看到手机桌面出现游戏图标后，再回到这里点“重新检测游戏”。");
             status.setText("只下载完成还不够。DMM 保存的临时安装包无法由其他应用读取；"
                     + "完成官方版安装后，我就能自动读取，不需要你去文件管理器找 APK。" );
             return;
