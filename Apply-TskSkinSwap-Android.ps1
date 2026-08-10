@@ -49,21 +49,30 @@ if (-not (Test-Path $runtime)) {
 }
 
 [void](Wait-TskAuthorizedAndroidDevice -AdbExe $adbExe)
-$package = 'jp.co.fanzagames.twinklestarknightsx_a_mod'
-if (-not ((& $adbExe shell pm path $package 2>$null) -like 'package:*')) {
-    throw 'Install and launch the compatible Android package (APK) once before applying this MOD.'
+$legacyPackage = 'jp.co.fanzagames.twinklestarknightsx_a_mod'
+$currentPackage = 'jp.co.fanzagames.twinklestarknightsx_a.mod'
+
+function Test-TskPackageInstalled {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    return ((& $adbExe shell pm path $Name 2>$null) -like 'package:*')
 }
-$catalog = "/sdcard/Android/data/$package/files/com.unity.addressables/catalog_0.0.0.json"
-$catalogReady = & $adbExe shell "if [ -f '$catalog' ]; then echo READY; fi"
-if ($catalogReady -ne 'READY') {
-    throw 'Launch the game on the phone, finish its initial data download, close it, and run this BAT again.'
+
+function Get-TskPackageVersion {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $details = & $adbExe shell dumpsys package $Name
+    $line = $details | Where-Object { $_ -match '^\s*versionName=(\S+)\s*$' } | Select-Object -First 1
+    if (-not $line -or $line -notmatch '^\s*versionName=(\S+)\s*$') {
+        throw "Unable to read the Android game version for $Name."
+    }
+    return $Matches[1]
 }
-$packageDetails = & $adbExe shell dumpsys package $package
-$versionLine = $packageDetails | Where-Object { $_ -match '^\s*versionName=(\S+)\s*$' } | Select-Object -First 1
-if (-not $versionLine -or $versionLine -notmatch '^\s*versionName=(\S+)\s*$') {
-    throw 'Unable to read the installed Android game version.'
+
+$installedVersions = @{}
+foreach ($candidate in @($legacyPackage, $currentPackage)) {
+    if (Test-TskPackageInstalled -Name $candidate) {
+        $installedVersions[$candidate] = Get-TskPackageVersion -Name $candidate
+    }
 }
-$installedPackageVersion = $Matches[1]
 
 function Install-TskPatchedApk {
     $previousPreference = $ErrorActionPreference
@@ -103,17 +112,51 @@ function Start-TskAndroidGame {
     }
 }
 
+function Copy-TskReusableAndroidData {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourcePackage,
+        [Parameter(Mandatory = $true)][string]$DestinationPackage
+    )
+    if ($SourcePackage -eq $DestinationPackage) { return }
+    Write-Host 'Copying the existing Unity cache and downloaded MOD resources to the new app...'
+    $sourceFiles = "/sdcard/Android/data/$SourcePackage/files"
+    $destinationFiles = "/sdcard/Android/data/$DestinationPackage/files"
+    $command = @"
+mkdir -p '$destinationFiles/UnityCache' '$destinationFiles/tskskinswap/bundles'
+if [ -d '$sourceFiles/UnityCache' ]; then cp -R '$sourceFiles/UnityCache/.' '$destinationFiles/UnityCache/'; fi
+if [ -d '$sourceFiles/tskskinswap/bundles' ]; then cp -R '$sourceFiles/tskskinswap/bundles/.' '$destinationFiles/tskskinswap/bundles/'; fi
+"@ -replace "`r?`n", '; '
+    & $adbExe shell $command | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Unable to copy the existing Android game cache to the new compatible app.'
+    }
+}
+
 if (-not $DryRun) {
     if ($SourceApk) {
+        if ($installedVersions.Count -eq 0) {
+            throw 'A source APK can only be supplied when a supported Android package is already installed.'
+        }
         $resolvedSourceApk = $resolvedSourceApkArgument
-        $targetPackageVersion = $installedPackageVersion
+        $package = if ($installedVersions.ContainsKey($legacyPackage)) { $legacyPackage } else { $currentPackage }
+        $targetPackageVersion = [string]$installedVersions[$package]
     } else {
+        $preferredPackage = if ($installedVersions.ContainsKey($legacyPackage)) {
+            $legacyPackage
+        } elseif ($installedVersions.ContainsKey($currentPackage)) {
+            $currentPackage
+        } else {
+            $null
+        }
+        $minimumVersion = if ($preferredPackage) { [string]$installedVersions[$preferredPackage] } else { $null }
         $source = Get-TskCompatibleSourceApk `
             -ToolRoot $toolRoot `
             -PythonExe $pythonExe `
-            -MinimumVersionName $installedPackageVersion
+            -MinimumVersionName $minimumVersion `
+            -PreferredPackageName $preferredPackage
         $resolvedSourceApk = $source.Path
         $targetPackageVersion = [string]$source.Metadata.versionName
+        $package = [string]$source.Metadata.packageName
     }
     & $apkBuilder `
         -InputApk $resolvedSourceApk `
@@ -124,11 +167,30 @@ if (-not $DryRun) {
         -Adb $adbExe
     if ($LASTEXITCODE -ne 0) { throw 'Compatible APK patching or installation failed.' }
     [void](Wait-TskAuthorizedAndroidDevice -AdbExe $adbExe)
-    & $adbExe shell am force-stop $package | Out-Null
+    $packageWasInstalled = $installedVersions.ContainsKey($package)
+    $installedPackageVersion = if ($packageWasInstalled) {
+        [string]$installedVersions[$package]
+    } else {
+        $null
+    }
+    if ($packageWasInstalled) {
+        & $adbExe shell am force-stop $package | Out-Null
+    }
 
-    if ([version]$targetPackageVersion -gt [version]$installedPackageVersion) {
+    if (-not $packageWasInstalled -or
+        [version]$targetPackageVersion -gt [version]$installedPackageVersion) {
         Confirm-TskPhoneReadyForInstall
         Install-TskPatchedApk
+        if (-not $packageWasInstalled -and $installedVersions.Count -gt 0) {
+            $migrationSource = if ($installedVersions.ContainsKey($legacyPackage)) {
+                $legacyPackage
+            } else {
+                $currentPackage
+            }
+            Copy-TskReusableAndroidData `
+                -SourcePackage $migrationSource `
+                -DestinationPackage $package
+        }
         Start-TskAndroidGame
         Write-TskAndroidUserMessage `
             -Key 'compatibleAppUpdated' `
@@ -141,11 +203,27 @@ if (-not $DryRun) {
             -Color Yellow
         exit 10
     }
+} else {
+    $package = if ($installedVersions.ContainsKey($legacyPackage)) {
+        $legacyPackage
+    } elseif ($installedVersions.ContainsKey($currentPackage)) {
+        $currentPackage
+    } else {
+        throw 'No supported Android package is installed.'
+    }
+    $installedPackageVersion = [string]$installedVersions[$package]
+}
+
+$catalog = "/sdcard/Android/data/$package/files/com.unity.addressables/catalog_0.0.0.json"
+$catalogReady = & $adbExe shell "if [ -f '$catalog' ]; then echo READY; fi"
+if ($catalogReady -ne 'READY') {
+    throw 'Launch the game on the phone, finish its initial data download and update, close it, and run this BAT again.'
 }
 
 $arguments = @(
     $installer,
     '--adb', $adbExe,
+    '--package', $package,
     '--embedded-runtime',
     '--output-dir', (Join-Path $toolRoot 'downloaded\android')
 )

@@ -37,7 +37,7 @@ interface OverrideRequest {
 }
 
 const fallbackRoot =
-  "/sdcard/Android/data/jp.co.fanzagames.twinklestarknightsx_a_mod/files/tskskinswap";
+  "/sdcard/Android/data/jp.co.fanzagames.twinklestarknightsx_a.mod/files/tskskinswap";
 
 const mappings = new Map<string, CharacterMapping>();
 const transformAssets = new Map<string, Il2Cpp.Object>();
@@ -87,14 +87,13 @@ function hashFile(path: string): string {
   }
 }
 
-function readMappings(packageVersionName: string): void {
+function readMappings(packageName: string, packageVersionName: string): void {
   const document = JSON.parse(File.readAllText(`${root}/mappings.json`)) as MappingDocument;
   if (document.schemaVersion !== 2 || !Array.isArray(document.characters)) {
     throw new Error("Unsupported mappings.json schema");
   }
-  const expectedPackage = "jp.co.fanzagames.twinklestarknightsx_a_mod";
   const expectedCatalog = `${root.substring(0, root.lastIndexOf("/"))}/com.unity.addressables/catalog_0.0.0.json`;
-  if (document.packageName !== expectedPackage) {
+  if (document.packageName !== packageName) {
     throw new Error("Mapping package does not match the installed game");
   }
   if (document.packageVersionName !== packageVersionName) {
@@ -418,8 +417,9 @@ Il2Cpp.perform(() => {
     } catch {
       // Logging remains best-effort.
     }
+    const packageName = stringValue(application.method("get_identifier").invoke());
     const packageVersionName = stringValue(application.method("get_version").invoke());
-    readMappings(packageVersionName);
+    readMappings(packageName, packageVersionName);
 
     const setNormalCutin = Il2Cpp.domain
       .assembly("Assembly-CSharp")

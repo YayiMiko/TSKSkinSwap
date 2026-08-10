@@ -5,6 +5,7 @@ param(
     [string]$RuntimeScript,
     [string]$ExpectedVersionName,
     [string]$Adb,
+    [switch]$TranslationOnly,
     [switch]$SkipRuntimeBuild,
     [switch]$ForcePortableTools,
     [switch]$Install
@@ -175,12 +176,12 @@ foreach ($path in $requiredTools) {
 
 $resolvedInput = (Resolve-Path $InputApk).Path
 
-if (-not $RuntimeScript) {
+if (-not $TranslationOnly -and -not $RuntimeScript) {
     $releaseRuntime = Join-Path $androidRoot 'runtime\tskskinswap.js'
     $developmentRuntime = Join-Path $androidRoot 'dist\tskskinswap.js'
     $RuntimeScript = if (Test-Path $releaseRuntime) { $releaseRuntime } else { $developmentRuntime }
 }
-if (-not $SkipRuntimeBuild -and -not (Test-Path (Join-Path $androidRoot 'runtime\tskskinswap.js'))) {
+if (-not $TranslationOnly -and -not $SkipRuntimeBuild -and -not (Test-Path (Join-Path $androidRoot 'runtime\tskskinswap.js'))) {
     $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
     if (-not $npm) {
         throw 'npm.cmd was not found; pass -SkipRuntimeBuild with an existing runtime script.'
@@ -193,7 +194,7 @@ if (-not $SkipRuntimeBuild -and -not (Test-Path (Join-Path $androidRoot 'runtime
     }
     $RuntimeScript = Join-Path $androidRoot 'dist\tskskinswap.js'
 }
-$resolvedRuntime = (Resolve-Path $RuntimeScript).Path
+$resolvedRuntime = if ($TranslationOnly) { $null } else { (Resolve-Path $RuntimeScript).Path }
 
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 $resolvedOutputRoot = [IO.Path]::GetFullPath($outputRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -207,20 +208,13 @@ try {
     Copy-Item -LiteralPath $resolvedInput -Destination $stagedInput
     Copy-Item -LiteralPath $objectionKey -Destination $stagedKey
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $supportedApkManifest | ConvertFrom-Json
-    if ($manifest.schemaVersion -ne 2) {
+    if ($manifest.schemaVersion -ne 3) {
         throw 'Unsupported supported_apks.json schema.'
     }
     if ($manifest.sourceRepository -ne 'anosu/DMM-Mod') {
         throw 'Unsupported APK source repository.'
     }
-    $expectedPackage = [string]$manifest.package
-    $expectedSigner = [string]$manifest.signerSha256
-    $expectedTranslationModule = [string]$manifest.translationModule
-    $expectedGadget = [string]$manifest.gadgetSha256
     $inputIdentity = Get-ApkIdentity -Path $stagedInput
-    if ($inputIdentity.Package -ne $expectedPackage) {
-        throw "Unsupported APK package: $($inputIdentity.Package)"
-    }
     if ($inputIdentity.VersionCode -notmatch '^\d+$' -or
         $inputIdentity.VersionName -notmatch '^\d+(?:\.\d+)*$') {
         throw "Unsupported APK version: $($inputIdentity.VersionName) ($($inputIdentity.VersionCode))"
@@ -229,9 +223,17 @@ try {
         throw "APK version $($inputIdentity.VersionName) does not match expected version $ExpectedVersionName."
     }
     $inputSigner = Get-ApkSigner -Path $stagedInput
-    if ($inputSigner -ne $expectedSigner) {
-        throw "Unsupported APK signer: $inputSigner"
+    $sourcePolicy = @($manifest.sources) | Where-Object {
+        [string]$_.package -eq $inputIdentity.Package -and
+        [string]$_.signerSha256 -eq $inputSigner
+    } | Select-Object -First 1
+    if (-not $sourcePolicy) {
+        throw "Unsupported APK package or signer: $($inputIdentity.Package) / $inputSigner"
     }
+    $expectedTranslationModule = [string]$sourcePolicy.translationModule
+    $expectedTranslationFormat = [string]$sourcePolicy.translationFormat
+    $expectedGadget = [string]$sourcePolicy.gadgetSha256
+    $expectedOutputSigner = [string]$manifest.outputSignerSha256
     if (-not $OutputApk) {
         $OutputApk = Join-Path $outputRoot "TskSkinSwap-Android-$($inputIdentity.VersionName)-patched.apk"
     }
@@ -240,14 +242,23 @@ try {
         throw "Output APK must be under $outputRoot"
     }
 
-    Invoke-Checked -FilePath $python -Arguments @(
+    $patchArguments = @(
         $patcher,
         '--input-apk', $stagedInput,
-        '--runtime', $resolvedRuntime,
         '--output-apk', $unsigned,
-        '--expected-translation-module', $expectedTranslationModule,
+        '--expected-translation-format', $expectedTranslationFormat,
         '--expected-gadget-sha256', $expectedGadget
-    ) -FailureMessage 'APK script embedding failed.'
+    )
+    if ($TranslationOnly) {
+        $patchArguments += '--translation-only'
+    } else {
+        $patchArguments += @('--runtime', $resolvedRuntime)
+    }
+    if ($expectedTranslationModule) {
+        $patchArguments += @('--expected-translation-module', $expectedTranslationModule)
+    }
+    Invoke-Checked -FilePath $python -Arguments $patchArguments `
+        -FailureMessage 'APK script preparation failed.'
 
     Invoke-Checked -FilePath $zipalign -Arguments @('-p', '-f', '4', $unsigned, $aligned) `
         -FailureMessage 'APK alignment failed.'
@@ -275,8 +286,8 @@ try {
         throw 'Patched APK identity differs from the input APK.'
     }
     $outputSigner = Get-ApkSigner -Path $signed
-    if ($outputSigner -ne $inputSigner) {
-        throw 'Patched APK signer differs from the input APK.'
+    if ($outputSigner -ne $expectedOutputSigner) {
+        throw "Patched APK signer is unexpected: $outputSigner"
     }
 
     Remove-Item -LiteralPath $resolvedOutput -Force -ErrorAction SilentlyContinue
@@ -306,7 +317,7 @@ try {
         if ($devices.Count -ne 1) {
             throw "Exactly one authorized Android device is required; found $($devices.Count)."
         }
-        & $Adb shell am force-stop $expectedPackage | Out-Null
+        & $Adb shell am force-stop $inputIdentity.Package | Out-Null
         Invoke-Checked -FilePath $Adb -Arguments @('install', '-r', $signed) `
             -FailureMessage 'ADB refused the patched APK. The original app was not uninstalled.'
         Write-Host 'Patched APK installed without clearing application data.'

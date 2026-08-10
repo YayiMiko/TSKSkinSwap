@@ -376,7 +376,9 @@ function Get-TskCompatibleSourceApk {
         [Parameter(Mandatory = $true)][string]$ToolRoot,
         [Parameter(Mandatory = $true)][string]$PythonExe,
         [string]$MinimumVersionName,
-        [string]$RequiredVersionName
+        [string]$RequiredVersionName,
+        [string]$RequiredPackageName,
+        [string]$PreferredPackageName
     )
 
     $apkCache = Join-Path $ToolRoot '.tools\android-installer\apk'
@@ -397,6 +399,12 @@ function Get-TskCompatibleSourceApk {
     if ($RequiredVersionName) {
         $arguments += @('--required-version-name', $RequiredVersionName)
     }
+    if ($RequiredPackageName) {
+        $arguments += @('--required-package-name', $RequiredPackageName)
+    }
+    if ($PreferredPackageName) {
+        $arguments += @('--preferred-package-name', $PreferredPackageName)
+    }
     & $PythonExe @arguments | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Compatible APK download failed.' }
 
@@ -407,9 +415,10 @@ function Get-TskCompatibleSourceApk {
     $metadata = Get-Content -Raw -Encoding UTF8 -LiteralPath $metadataPath | ConvertFrom-Json
     if ($metadata.schemaVersion -ne 2 -or
         $metadata.sourceRepository -ne 'anosu/DMM-Mod' -or
-        $metadata.assetName -notmatch '^Kurusuta-X\.Mod_[0-9.]+_patched\.apk$' -or
+        $metadata.assetName -notmatch '^(?:Kurusuta-X\.Mod_[0-9.]+_patched|twinklestarknights-mod-[0-9]+)\.apk$' -or
         $metadata.sha256 -notmatch '^[0-9a-fA-F]{64}$' -or
-        [string]$metadata.versionName -notmatch '^\d+(?:\.\d+)*$') {
+        [string]$metadata.versionName -notmatch '^\d+(?:\.\d+)*$' -or
+        [string]$metadata.packageName -notmatch '^jp\.co\.fanzagames\.twinklestarknightsx_a(?:_mod|\.mod)$') {
         throw 'Compatible APK downloader returned invalid metadata.'
     }
 
@@ -423,7 +432,7 @@ function Get-TskCompatibleSourceApk {
     }
 
     $policy = Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath | ConvertFrom-Json
-    if ($policy.schemaVersion -ne 2 -or
+    if ($policy.schemaVersion -ne 3 -or
         $policy.sourceRepository -ne $metadata.sourceRepository) {
         throw 'The compatible APK source policy is invalid.'
     }

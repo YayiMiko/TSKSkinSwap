@@ -14,7 +14,7 @@ from apk_patcher import (  # noqa: E402
     EMBEDDED_MARKER,
     GADGET_ENTRY,
     SCRIPT_ENTRY,
-    combine_bundles,
+    combine_scripts,
     encode_bundle,
     parse_bundle,
     patch_apk,
@@ -35,7 +35,7 @@ class AndroidApkPatcherTests(unittest.TestCase):
     def test_combined_bundle_isolates_both_scripts(self) -> None:
         translation = encode_bundle("/src/translation.js", b"var shared = 'translation';")
         runtime = encode_bundle("/src/runtime.js", b"var shared = 'runtime';")
-        combined = parse_bundle(combine_bundles(translation, runtime))
+        combined = parse_bundle(combine_scripts(translation, runtime))
         self.assertEqual("/src/tskskinswap-combined.js", combined.module)
         self.assertIn(EMBEDDED_MARKER, combined.payload)
         self.assertEqual(2, combined.payload.count(b"(function () {"))
@@ -97,6 +97,15 @@ class AndroidApkPatcherTests(unittest.TestCase):
                     SCRIPT_ENTRY,
                     encode_bundle("/src/translation.js", b"translation();"),
                 )
+                archive.writestr(GADGET_ENTRY, b"gadget")
+
+            with self.assertRaisesRegex(ValueError, "unsupported embedded translation"):
+                patch_apk(
+                    source,
+                    runtime,
+                    output,
+                    expected_translation_sha256="0" * 64,
+                )
 
     def test_patch_rejects_unexpected_translation_module(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -128,21 +137,73 @@ class AndroidApkPatcherTests(unittest.TestCase):
                     output,
                     expected_translation_module="/src/translation.js",
                 )
+    def test_patch_supports_plain_javascript_translation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.apk"
+            runtime = root / "runtime.js"
+            output = root / "output.apk"
+            runtime.write_bytes(encode_bundle("/src/runtime.js", b"runtime();"))
+            config = json.dumps(
+                {
+                    "interaction": {
+                        "type": "script",
+                        "path": Path(SCRIPT_ENTRY).name,
+                    }
+                }
+            ).encode()
+            with zipfile.ZipFile(source, "w") as archive:
+                archive.writestr(CONFIG_ENTRY, config)
+                archive.writestr(SCRIPT_ENTRY, b"translation();")
                 archive.writestr(GADGET_ENTRY, b"gadget")
 
-            with self.assertRaisesRegex(ValueError, "unsupported embedded translation"):
-                patch_apk(
-                    source,
-                    runtime,
-                    output,
-                    expected_translation_sha256="0" * 64,
-                )
+            report = patch_apk(
+                source,
+                runtime,
+                output,
+                expected_translation_format="javascript",
+            )
+            with zipfile.ZipFile(output) as archive:
+                patched = archive.read(SCRIPT_ENTRY)
+            self.assertIn(EMBEDDED_MARKER, patched)
+            self.assertIn(b"translation();", patched)
+            self.assertIn(b"runtime();", patched)
+            self.assertEqual("javascript", report["translationFormat"])
+
+    def test_translation_only_preserves_script(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.apk"
+            output = root / "output.apk"
+            config = json.dumps(
+                {
+                    "interaction": {
+                        "type": "script",
+                        "path": Path(SCRIPT_ENTRY).name,
+                    }
+                }
+            ).encode()
+            with zipfile.ZipFile(source, "w") as archive:
+                archive.writestr(CONFIG_ENTRY, config)
+                archive.writestr(SCRIPT_ENTRY, b"translation();")
+                archive.writestr(GADGET_ENTRY, b"gadget")
+                archive.writestr("META-INF/CERT.SF", b"old signature")
+
+            patch_apk(
+                source,
+                None,
+                output,
+                expected_translation_format="javascript",
+            )
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(b"translation();", archive.read(SCRIPT_ENTRY))
+                self.assertNotIn("META-INF/CERT.SF", archive.namelist())
 
     def test_patch_rejects_already_patched_input(self) -> None:
         translation = encode_bundle("/src/translation.js", EMBEDDED_MARKER)
         runtime = encode_bundle("/src/runtime.js", b"runtime();")
         with self.assertRaisesRegex(ValueError, "already contains"):
-            combine_bundles(translation, runtime)
+            combine_scripts(translation, runtime)
 
 
 if __name__ == "__main__":

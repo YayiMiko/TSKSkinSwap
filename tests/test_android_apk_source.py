@@ -20,6 +20,23 @@ def apk_asset(version: str, digest: str = "2" * 64) -> dict[str, object]:
     }
 
 
+def current_release(version: str, code: str, digest: str = "4" * 64) -> dict[str, object]:
+    return {
+        "tag_name": f"mod-twinklestarknights-v{code}",
+        "name": f"クルスタX Mod v{version}",
+        "draft": False,
+        "prerelease": False,
+        "assets": [
+            {
+                "name": f"twinklestarknights-mod-{code}.apk",
+                "size": 200,
+                "digest": "sha256:" + digest,
+                "browser_download_url": "https://github.com/example/current.apk",
+            }
+        ],
+    }
+
+
 class AndroidApkSourceTests(unittest.TestCase):
     def test_selects_latest_standard_apk_and_ignores_legacy(self) -> None:
         releases = [
@@ -48,6 +65,56 @@ class AndroidApkSourceTests(unittest.TestCase):
         self.assertEqual("Kurusuta-X.Mod_01.03.04_patched.apk", asset.name)
         self.assertEqual("3" * 64, asset.sha256)
         self.assertEqual("01.03.04", asset.version_name)
+        self.assertEqual("jp.co.fanzagames.twinklestarknightsx_a_mod", asset.package_name)
+
+    def test_selects_refactored_current_apk(self) -> None:
+        asset = select_source_asset([current_release("01.03.06", "198")])
+        self.assertEqual("twinklestarknights-mod-198.apk", asset.name)
+        self.assertEqual("01.03.06", asset.version_name)
+        self.assertEqual("jp.co.fanzagames.twinklestarknightsx_a.mod", asset.package_name)
+
+    def test_prefers_existing_package_for_equal_game_version(self) -> None:
+        legacy = {
+            "tag_name": "v2026.08.10",
+            "name": "Mod v2026.08.10",
+            "draft": False,
+            "prerelease": False,
+            "assets": [apk_asset("01.03.06")],
+        }
+        asset = select_source_asset([current_release("01.03.06", "198"), legacy])
+        self.assertEqual("Kurusuta-X.Mod_01.03.06_patched.apk", asset.name)
+        self.assertEqual("jp.co.fanzagames.twinklestarknightsx_a_mod", asset.package_name)
+
+    def test_can_require_refactored_package_for_restore(self) -> None:
+        legacy = {
+            "tag_name": "v2026.08.10",
+            "name": "Mod v2026.08.10",
+            "assets": [apk_asset("01.03.06")],
+        }
+        asset = select_source_asset(
+            [current_release("01.03.06", "198"), legacy],
+            required_version_name="01.03.06",
+            required_package_name="jp.co.fanzagames.twinklestarknightsx_a.mod",
+        )
+        self.assertEqual("twinklestarknights-mod-198.apk", asset.name)
+
+    def test_prefers_installed_refactored_package_on_equal_version(self) -> None:
+        legacy = {
+            "tag_name": "v2026.08.10",
+            "name": "Mod v2026.08.10",
+            "assets": [apk_asset("01.03.06")],
+        }
+        asset = select_source_asset(
+            [current_release("01.03.06", "198"), legacy],
+            preferred_package_name="jp.co.fanzagames.twinklestarknightsx_a.mod",
+        )
+        self.assertEqual("twinklestarknights-mod-198.apk", asset.name)
+
+    def test_rejects_mismatched_current_source_code(self) -> None:
+        release = current_release("01.03.06", "198")
+        release["assets"][0]["name"] = "twinklestarknights-mod-197.apk"  # type: ignore[index]
+        with self.assertRaisesRegex(ValueError, "source version"):
+            select_source_asset([release])
 
     def test_rejects_missing_digest(self) -> None:
         asset = apk_asset("01.03.04")
@@ -80,6 +147,7 @@ class AndroidApkSourceTests(unittest.TestCase):
             url="https://github.com/example/current.apk",
             release_tag="v1",
             version_name="01.03.04",
+            package_name="jp.co.fanzagames.twinklestarknightsx_a_mod",
         )
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / asset.name
