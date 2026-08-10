@@ -18,6 +18,13 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: android/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
       - name: Run Python tests
         run: python -m unittest discover -s tests -v
       - name: Build Android runtime
@@ -25,6 +32,11 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Build and lint Android phone-only updater
+        shell: pwsh
+        run: |
+          .\Build-Android-Updater.ps1
+          gradle --no-daemon -p android-updater testDebugUnitTest lintDebug
       - name: Parse PowerShell scripts
         shell: pwsh
         run: |

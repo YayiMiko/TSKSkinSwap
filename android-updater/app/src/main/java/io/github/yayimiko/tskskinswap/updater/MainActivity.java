@@ -245,7 +245,7 @@ public final class MainActivity extends Activity {
             patchButton.setText("打开闪耀星骑士");
             patchButton.setOnClickListener(view -> openGame());
             patchButton.setEnabled(true);
-            status.setText("更新器有新版本时，可以点击“更新 MOD”后覆盖安装。");
+            status.setText("以后下载并覆盖安装新版更新器后，点“更新 MOD”即可更新游戏。");
             return;
         }
         sourceCard.setText("✓ 已找到闪耀星骑士官方版\n\n版本　" + selected.versionName

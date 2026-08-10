@@ -2,7 +2,7 @@
 
 This mod replaces the character cutin shown during Normal Attack 2 with the supported character's high-quality R18 transformation animation. Normal Attack 1 keeps the game's original presentation. It does not change the actual attack action, damage, or battle speed.
 
-PC 1.3.0 and Android 0.4.0 replace only Normal Attack 2. Normal Attack 1 remains unchanged. After a first installation or game update, open the gallery and play the character's relevant normal-attack animation once if the replacement has not loaded yet, then retry.
+PC 1.3.0 and Android 0.5.0 replace only Normal Attack 2. Normal Attack 1 remains unchanged. After a first installation or game update, open the gallery and play the character's relevant normal-attack animation once if the replacement has not loaded yet, then retry.
 
 Lulu (`[炎宿せし宝石] ルルゥ`) is currently excluded on both platforms. Her original normal-attack presentation remains active.
 
@@ -19,11 +19,11 @@ The release includes the compiled plugin and does not require a .NET SDK. The fi
 
 To upgrade from an older PC release, you do not need to uninstall it. Close the game, replace the old `TskSkinSwap` folder with the fully extracted 1.3.0 folder, and run the new `Apply-TskSkinSwap.bat`. Existing valid downloads will be reused.
 
-## Android Release 0.4.0
+## Android Phone-Only Release 0.5.0
 
-The Android installer discovers the latest compatible package automatically while preserving the translation and existing game data. See [the Android instructions](README.android.md) before downloading `TskSkinSwap-Android-v0.4.0.zip` from [Release 1.3.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/v1.3.0).
+Install the official game through DMM GAMES STORE first, then install `TskSkinSwap-Android-Phone-v0.5.0.apk` from [Android 0.5.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/android-v0.5.0). Open the updater and follow its prompts; no Windows PC, USB debugging, or root access is required. See [the Android instructions](README.android.md).
 
-Android 0.4.0 still requires a Windows PC, a USB cable, and USB debugging. A phone-only installer that can install and update the mod without a PC is under development.
+The first switch from the official app requires reinstalling the game and downloading its resources again because the signatures differ. Keep the updater installed so later mod versions can update the game with the same device-local signing key. The PC-assisted Android 0.4.0 release remains available as a fallback.
 
 ## Uninstall
 

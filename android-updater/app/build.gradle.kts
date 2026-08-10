@@ -35,13 +35,14 @@ android {
         applicationId = "io.github.yayimiko.tskskinswap.updater"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 50000
+        versionName = "0.5.0"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

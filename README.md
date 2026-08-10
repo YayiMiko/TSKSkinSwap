@@ -2,7 +2,7 @@
 
 本 MOD 会将《闪耀星骑士》中角色发动“通常攻击 2”时出现的角色演出替换为该角色的高画质成人变身动画（R18）。“通常攻击 1”保留游戏原始演出。它不会改变实际攻击动作、伤害或战斗速度。
 
-PC 1.3.0 和 Android 0.4.0 均只替换“通常攻击 2”。首次安装或游戏更新后，个别角色的资源尚未加载时，可先到图鉴播放一次该角色的相关通常攻击动画，等待加载完成后再返回重试。
+PC 1.3.0 和 Android 0.5.0 均只替换“通常攻击 2”。首次安装或游戏更新后，个别角色的资源尚未加载时，可先到图鉴播放一次该角色的相关通常攻击动画，等待加载完成后再返回重试。
 
 当前不支持露露（`[炎宿せし宝石] ルルゥ`）。PC 和 Android 版都会跳过该角色，通常攻击时继续使用游戏原始演出。
 
@@ -26,17 +26,29 @@ PC 1.3.0 和 Android 0.4.0 均只替换“通常攻击 2”。首次安装或游
 
 已经安装 PC 旧版的用户无需卸载：下载并完整解压 1.3.0，用新的 `TskSkinSwap` 文件夹覆盖原文件夹，然后在游戏关闭时再次运行 `Apply-TskSkinSwap.bat` 即可。已经下载且仍然有效的资源会继续复用。
 
-### Android 版 Release 0.4.0
+### Android 手机独立版 0.5.0（推荐）
 
-[下载 Android 版 Release 0.4.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/v1.3.0)
+[下载 Android 手机独立版 0.5.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/android-v0.5.0)
 
-Android 版会自动查询友仓最新的兼容安装包，保留汉化和手机上的大型游戏数据，并只补齐缺失的变身资源。使用前请阅读 [Android 版说明](README.android.md)。
+无需电脑、数据线、USB 调试或 Root。先通过 DMM GAMES STORE 安装并启动一次官方版，然后安装 Release 中的 `TskSkinSwap-Android-Phone-v0.5.0.apk`：
 
-当前 Android 正式版仍需 Windows 电脑、数据线和 USB 调试。无需电脑、直接在安卓手机上完成安装与更新的版本正在开发中。
+1. 打开“闪耀星骑士 MOD 更新器”，等待它找到手机中的游戏。
+2. 点击“制作并安装 MOD”，按照手机提示完成卸载和安装。
+3. 打开游戏并完成游戏资源下载。
+
+首次从官方版切换到 MOD 版时，因为两者签名不同，游戏资源需要重新下载。安装成功后请保留更新器；以后本 MOD 发布新版时，覆盖安装新版更新器，再点击“更新 MOD”即可。详细说明见 [Android 版说明](README.android.md)。
+
+### Android 电脑辅助版 0.4.0（旧版）
+
+[下载 Android 电脑辅助版 0.4.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/v1.3.0)
+
+需要 Windows 电脑、数据线和 USB 调试，可继续作为旧设备的备用方案。
 
 ## 游戏更新后
 
-PC 版先正常启动游戏完成更新，然后关闭游戏并运行 `Apply-TskSkinSwap.bat`。Android 版连接并授权手机后运行 `Apply-TskSkinSwap-Android.bat`；如果 BAT 先更新了兼容安装包，请在手机游戏内完成更新，关闭游戏后再运行一次 BAT。Android 旧配置在检测到游戏更新后会自动停用，仍然有效的资源会继续复用。
+PC 版先正常启动游戏完成更新，然后关闭游戏并运行 `Apply-TskSkinSwap.bat`。
+
+Android 手机独立版遇到官方游戏更新时，先不要卸载 MOD 或更新器。打开 MOD 更新器检查；如果尚未找到新版官方安装包，请保留当前游戏并等待本项目更新说明。Android 电脑辅助版仍按旧流程连接手机后重新运行 `Apply-TskSkinSwap-Android.bat`。
 
 ## 常见问题
 
@@ -48,13 +60,13 @@ Android 首次请求某个角色的资源时，如果加载尚未完成，本次
 
 ### 下载中断
 
-重新运行安装 BAT。已经完成的文件会被复用，无需从头开始。
+PC 或 Android 电脑辅助版重新运行安装 BAT；已经完成的文件会被复用。Android 手机独立版重新打开更新器并再次操作即可。
 
 ### 如何恢复原版
 
 PC 版：完全关闭游戏后运行 `Uninstall-TskSkinSwap.bat`。选择 `Complete uninstall` 会删除 MOD、下载资源和本地工具；选择 `Disable only` 则保留资源，方便之后快速恢复。
 
-Android 版：连接并授权手机后运行 `Uninstall-TskSkinSwap-Android.bat`。工具会覆盖恢复未内置本 MOD 的标准兼容安卓安装包，默认保留变身资源，并在完成后自动启动手机上的游戏。
+Android 手机独立版：卸载 MOD 版游戏，再通过 DMM GAMES STORE 安装官方版。Android 电脑辅助版仍可连接并授权手机后运行 `Uninstall-TskSkinSwap-Android.bat`。
 
 ## 资源说明
 

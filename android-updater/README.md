@@ -1,27 +1,13 @@
-# Android Phone-Only Updater Prototype
+# 闪耀星骑士 MOD 更新器
 
-This project is the phone-only successor to the Windows/ADB installer. It is not a public release yet.
+这是 Android 手机独立版的更新器源代码。普通用户请从仓库首页进入正式发布页，下载 `TskSkinSwap-Android-Phone-v0.5.0.apk`，无需自行构建。
 
-The updater discovers the official game APK without asking ordinary users to navigate Android file paths. It checks, in order:
+更新器会识别手机中已安装的《闪耀星骑士》，制作只替换“通常攻击 2”的 MOD 版，并交由 Android 系统确认安装。缺失的变身资源由游戏自身按需下载。
 
-1. an APK opened or shared directly with the updater;
-2. the currently installed official single-APK package;
-3. recent APK files under the public Download directory.
+首次从官方版切换时，因为应用签名不同，需要重新安装游戏并重新下载游戏资源。后续 MOD 更新可以使用同一更新器覆盖安装；请勿卸载更新器或清除其数据。
 
-Candidates must match the official package and the official signer learned from an installed official copy. The updater then injects the standalone TskSkinSwap Frida runtime, downloads Frida Gadget 17.16.4 from the official Frida release with pinned SHA-256 checks, signs with a device-local Android Keystore key, validates the result, and opens the system installer.
-
-The embedded runtime can derive high-quality adult transformation Addressable keys when no current `mappings.json` exists. Missing transformation bundles are therefore fetched by the game's own Addressables system instead of being copied from a PC.
-
-## Build
-
-Build `android/dist/tskskinswap.js` first, then run Gradle with Android SDK 35 and JDK 17:
+开发构建需要先生成 Android 运行时，再使用 JDK 17、Android SDK 35 和 Gradle 8.9：
 
 ```powershell
 .\Build-Android-Updater.ps1
 ```
-
-The debug APK is written to `android-updater/app/build/outputs/apk/debug/app-debug.apk`.
-
-## Current Safety Boundary
-
-Android cannot overwrite the initially installed official app with a differently signed APK. The prototype detects that first-migration case and stops without uninstalling the game, protecting the existing multi-gigabyte data directory. A tested one-time migration path is still required before this updater can replace the PC-assisted public installer. Subsequent official APK updates can be patched and installed normally once the game uses the updater's stable device-local signer.
