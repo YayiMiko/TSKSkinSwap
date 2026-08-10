@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
         body.addView(header, fullWidth());
 
         TextView intro = text(
-                "闪耀星骑士攻击动画替换 MOD",
+                "闪耀星骑士攻击动画替换MOD",
                 16,
                 TEXT);
         intro.setPadding(0, dp(18), 0, dp(22));
