@@ -9,3 +9,6 @@ android/dist/
 artifacts/
 *.log
 .install-state.json
+android-updater/.gradle/
+android-updater/app/build/
+android-updater/local.properties

@@ -57,6 +57,7 @@ let activeManagerHandle = "";
 let assetGeneration = 0;
 let skeletonAddressables: Il2Cpp.Class | null = null;
 let cancellationTokenNone: Il2Cpp.ValueType | null = null;
+let dynamicMappingsEnabled = false;
 
 function appendLog(message: string): void {
   const line = `${new Date().toISOString()} ${message}\n`;
@@ -114,6 +115,30 @@ function readMappings(packageName: string, packageVersionName: string): void {
     }
   }
   appendLog(`Loaded ${mappings.size} character mapping(s).`);
+}
+
+function mappingForCharacter(characterId: string): CharacterMapping | undefined {
+  if (excludedCharacterIds.has(characterId)) {
+    return undefined;
+  }
+  const existing = mappings.get(characterId);
+  if (existing !== undefined) {
+    return existing;
+  }
+  if (!dynamicMappingsEnabled || !/^\d{6,8}$/.test(characterId)) {
+    return undefined;
+  }
+  const mapping: CharacterMapping = {
+    characterId,
+    enabled: true,
+    transformBundle: "",
+    transformSkeletonAsset:
+      `Assets/AssetBundles/GachaCharaAnim/HighQuality/adult/` +
+      `tf_${characterId}/tf_${characterId}_m0_SkeletonData.asset`,
+  };
+  mappings.set(characterId, mapping);
+  appendLog(`Generated transform mapping for character ${characterId}.`);
+  return mapping;
 }
 
 function stringValue(value: unknown): string {
@@ -419,7 +444,14 @@ Il2Cpp.perform(() => {
     }
     const packageName = stringValue(application.method("get_identifier").invoke());
     const packageVersionName = stringValue(application.method("get_version").invoke());
-    readMappings(packageName, packageVersionName);
+    try {
+      readMappings(packageName, packageVersionName);
+    } catch (error) {
+      dynamicMappingsEnabled = true;
+      appendLog(
+        `No current PC-generated mapping; using the official Addressables catalog: ${String(error)}`,
+      );
+    }
 
     const setNormalCutin = Il2Cpp.domain
       .assembly("Assembly-CSharp")
@@ -544,7 +576,7 @@ Il2Cpp.perform(() => {
           activateManager(args[0].toString());
           const ids = new Il2Cpp.Array<number>(args[1]);
           for (let index = 0; index < ids.length; index += 1) {
-            const mapping = mappings.get(ids.get(index).toString());
+            const mapping = mappingForCharacter(ids.get(index).toString());
             if (mapping !== undefined) {
               beginTransformLoad(mapping);
               scheduleTransformCompletion(mapping);
@@ -559,7 +591,7 @@ Il2Cpp.perform(() => {
     Interceptor.attach(setNormalCutin.virtualAddress, {
       onEnter(args): void {
         const characterId = args[1].toInt32().toString();
-        const mapping = mappings.get(characterId);
+        const mapping = mappingForCharacter(characterId);
         // Frida includes `this` at args[0]; args[3] is the `ex` flag selecting cut_2.
         const isNormalAttack2 = args[3].toInt32() !== 0;
         if (mapping === undefined || !isNormalAttack2) {
