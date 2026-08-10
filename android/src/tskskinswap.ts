@@ -431,11 +431,11 @@ function scheduleTransformCompletion(mapping: CharacterMapping, attempt = 0): vo
 
 Il2Cpp.perform(() => {
   try {
-    const application = Il2Cpp.domain
-      .assembly("UnityEngine.CoreModule")
-      .image.class("UnityEngine.Application");
-    const persistentDataPath = application.method("get_persistentDataPath").invoke();
-    root = `${stringValue(persistentDataPath)}/tskskinswap`;
+    const persistentDataPath = Il2Cpp.application.dataPath;
+    if (persistentDataPath === null) {
+      throw new Error("Game data directory is unavailable");
+    }
+    root = `${persistentDataPath}/tskskinswap`;
     try {
       Il2Cpp.corlib
         .class("System.IO.Directory")
@@ -446,8 +446,8 @@ Il2Cpp.perform(() => {
     } catch {
       // Logging remains best-effort.
     }
-    const packageName = stringValue(application.method("get_identifier").invoke());
-    const packageVersionName = stringValue(application.method("get_version").invoke());
+    const packageName = Il2Cpp.application.identifier;
+    const packageVersionName = Il2Cpp.application.version;
     try {
       readMappings(packageName, packageVersionName);
     } catch (error) {
