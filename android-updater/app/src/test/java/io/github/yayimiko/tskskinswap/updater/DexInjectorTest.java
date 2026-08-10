@@ -38,8 +38,8 @@ public class DexInjectorTest {
             if (!"Lcom/unity3d/player/UnityPlayerActivity;".equals(classDef.getType())) {
                 continue;
             }
-            for (Method method : classDef.getDirectMethods()) {
-                if (!"<init>".equals(method.getName()) || method.getImplementation() == null) {
+            for (Method method : classDef.getMethods()) {
+                if (method.getImplementation() == null) {
                     continue;
                 }
                 for (Instruction instruction : method.getImplementation().getInstructions()) {

@@ -51,18 +51,34 @@ final class DexInjector {
     }
 
     private static ClassDef rewriteClass(ClassDef source) {
+        if (containsMarker(source)) {
+            return source;
+        }
         List<Method> directMethods = new ArrayList<>();
-        boolean constructorFound = false;
+        boolean injected = false;
         for (Method method : source.getDirectMethods()) {
-            if ("<init>".equals(method.getName()) && method.getParameterTypes().isEmpty()) {
-                directMethods.add(rewriteConstructor(method));
-                constructorFound = true;
+            if (!injected
+                    && "<init>".equals(method.getName())
+                    && method.getParameterTypes().isEmpty()
+                    && canInject(method)) {
+                directMethods.add(rewriteMethod(method));
+                injected = true;
             } else {
                 directMethods.add(method);
             }
         }
-        if (!constructorFound) {
-            throw new IllegalArgumentException("Unity 启动入口没有预期的构造函数");
+
+        List<Method> virtualMethods = new ArrayList<>();
+        for (Method method : source.getVirtualMethods()) {
+            if (!injected && isOnCreate(method) && canInject(method)) {
+                virtualMethods.add(rewriteMethod(method));
+                injected = true;
+            } else {
+                virtualMethods.add(method);
+            }
+        }
+        if (!injected) {
+            throw new IllegalArgumentException("当前游戏版本暂不受支持，请更新本更新器后重试");
         }
         return new org.jf.dexlib2.immutable.ImmutableClassDef(
                 source.getType(),
@@ -74,28 +90,52 @@ final class DexInjector {
                 source.getStaticFields(),
                 source.getInstanceFields(),
                 directMethods,
-                source.getVirtualMethods());
+                virtualMethods);
     }
 
-    private static Method rewriteConstructor(Method method) {
-        MethodImplementation implementation = method.getImplementation();
-        if (implementation == null || implementation.getRegisterCount() < 2) {
-            throw new IllegalArgumentException("Unity 构造函数结构不受支持");
-        }
-        if (!implementation.getTryBlocks().isEmpty()) {
-            throw new IllegalArgumentException("Unity 构造函数包含未知异常结构");
-        }
-        List<Instruction> instructions = new ArrayList<>();
-        for (Instruction instruction : implementation.getInstructions()) {
-            if (instruction.getOpcode() == Opcode.CONST_STRING
-                    || instruction.getOpcode() == Opcode.CONST_STRING_JUMBO) {
+    private static boolean containsMarker(ClassDef source) {
+        for (Method method : source.getMethods()) {
+            MethodImplementation implementation = method.getImplementation();
+            if (implementation == null) {
+                continue;
+            }
+            for (Instruction instruction : implementation.getInstructions()) {
+                if (instruction.getOpcode() != Opcode.CONST_STRING
+                        && instruction.getOpcode() != Opcode.CONST_STRING_JUMBO) {
+                    continue;
+                }
                 Object reference = ((ReferenceInstruction) instruction).getReference();
                 if (reference instanceof StringReference
                         && "frida-gadget".equals(((StringReference) reference).getString())) {
-                    return method;
+                    return true;
                 }
             }
         }
+        return false;
+    }
+
+    private static boolean isOnCreate(Method method) {
+        return "onCreate".equals(method.getName())
+                && method.getParameterTypes().size() == 1
+                && "Landroid/os/Bundle;".contentEquals(method.getParameterTypes().get(0))
+                && "V".equals(method.getReturnType());
+    }
+
+    private static boolean canInject(Method method) {
+        MethodImplementation implementation = method.getImplementation();
+        if (implementation == null || !implementation.getTryBlocks().isEmpty()) {
+            return false;
+        }
+        int parameterRegisters = (method.getAccessFlags() & 0x8) == 0 ? 1 : 0;
+        for (CharSequence parameter : method.getParameterTypes()) {
+            parameterRegisters += "J".contentEquals(parameter) || "D".contentEquals(parameter) ? 2 : 1;
+        }
+        return implementation.getRegisterCount() > parameterRegisters;
+    }
+
+    private static Method rewriteMethod(Method method) {
+        MethodImplementation implementation = method.getImplementation();
+        List<Instruction> instructions = new ArrayList<>();
         instructions.add(new ImmutableInstruction21c(
                 Opcode.CONST_STRING, 0, new ImmutableStringReference("frida-gadget")));
         instructions.add(new ImmutableInstruction35c(

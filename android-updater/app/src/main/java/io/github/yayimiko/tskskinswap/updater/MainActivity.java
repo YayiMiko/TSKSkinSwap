@@ -9,8 +9,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -39,7 +37,6 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private ApkCandidate selected;
     private Intent incomingIntent;
-    private boolean waitingForStoragePermission;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -56,15 +53,6 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         incomingIntent = intent;
         beginDiscovery();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (waitingForStoragePermission && Environment.isExternalStorageManager()) {
-            waitingForStoragePermission = false;
-            beginDiscovery();
-        }
     }
 
     @Override
@@ -129,7 +117,7 @@ public final class MainActivity extends Activity {
         patchButton.setEnabled(false);
         body.addView(patchButton, spaced(10));
 
-        Button storeButton = secondaryButton("还没下载？打开 DMM GAMES STORE");
+        Button storeButton = secondaryButton("打开 DMM GAMES STORE");
         storeButton.setOnClickListener(view -> openDmmStore());
         body.addView(storeButton, spaced(10));
 
@@ -150,9 +138,8 @@ public final class MainActivity extends Activity {
 
         body.addView(sectionLabel("首次使用前请留意"), spaced(24));
         TextView firstUse = text(
-                "第一次从官方版换成 MOD 版时，Android 会要求先卸载官方版。"
-                        + "目前这个测试版只负责制作安装包，不会擅自卸载游戏；"
-                        + "正式迁移流程完成后，我会在这里一步步带你操作。",
+                "首次切换为 MOD 版需要重新安装游戏，并重新下载游戏资源。"
+                        + "请确认游戏账号能够正常登录。",
                 14,
                 MUTED);
         firstUse.setPadding(dp(16), dp(15), dp(16), dp(15));
@@ -168,22 +155,6 @@ public final class MainActivity extends Activity {
     }
 
     private void beginDiscovery() {
-        if (!Environment.isExternalStorageManager()) {
-            selected = null;
-            patchButton.setEnabled(false);
-            sourceCard.setText("先允许我检测手机中的闪耀星骑士。\n\n"
-                    + "点击“允许自动检测”，在下一页打开本更新器的文件访问权限，然后返回这里。");
-            findButton.setText("允许自动检测");
-            findButton.setOnClickListener(view -> {
-                waitingForStoragePermission = true;
-                Intent permission = new Intent(
-                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivity(permission);
-            });
-            status.setText("授权完成后会自动返回检测，不需要关闭更新器。");
-            return;
-        }
         findButton.setText("重新检测游戏");
         findButton.setOnClickListener(view -> beginDiscovery());
         setBusy(true, "正在检测手机中的闪耀星骑士……");
@@ -204,11 +175,9 @@ public final class MainActivity extends Activity {
         if (candidates.isEmpty()) {
             selected = null;
             patchButton.setEnabled(false);
-            sourceCard.setText("还没有找到已安装的官方版。\n\n"
-                    + "首次使用时，请回到 DMM GAMES STORE，把刚下载好的闪耀星骑士完成安装。"
-                    + "看到手机桌面出现游戏图标后，再回到这里点“重新检测游戏”。");
-            status.setText("只下载完成还不够。DMM 保存的临时安装包无法由其他应用读取；"
-                    + "完成官方版安装后，我就能自动读取，不需要你去文件管理器找 APK。" );
+            sourceCard.setText("未检测到闪耀星骑士官方版。\n\n"
+                    + "请先通过 DMM GAMES STORE 安装游戏。安装完成后，返回本更新器即可。");
+            status.setText("返回后会自动检测，也可以点击“重新检测游戏”。");
             return;
         }
         selected = candidates.get(0);
