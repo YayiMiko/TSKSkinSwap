@@ -20,6 +20,7 @@ import java.util.Set;
 final class GameSourceDiscovery {
     private static final String PREFS = "source-trust";
     private static final String OFFICIAL_SIGNER = "official-signer-sha256";
+    private static final long MAX_INCOMING_APK_BYTES = 1024L * 1024 * 1024;
     private final Context context;
 
     GameSourceDiscovery(Context context) {
@@ -31,7 +32,11 @@ final class GameSourceDiscovery {
         Set<String> paths = new HashSet<>();
         File incoming = copyIncoming(incomingIntent);
         if (incoming != null) {
-            inspectIfUnique(inspected, paths, incoming, "刚刚打开的安装包", false);
+            String label = incomingIntent != null
+                    && Intent.ACTION_INSTALL_PACKAGE.equals(incomingIntent.getAction())
+                    ? "收到的官方更新包"
+                    : "刚刚打开的安装包";
+            inspectIfUnique(inspected, paths, incoming, label, false);
         }
 
         ApkCandidate installed = inspectInstalled();
@@ -119,7 +124,8 @@ final class GameSourceDiscovery {
             return null;
         }
         Uri uri = null;
-        if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+        if (Intent.ACTION_VIEW.equals(intent.getAction())
+                || Intent.ACTION_INSTALL_PACKAGE.equals(intent.getAction())) {
             uri = intent.getData();
         } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
             uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
@@ -137,7 +143,7 @@ final class GameSourceDiscovery {
             if (input == null) {
                 throw new IllegalArgumentException("无法读取收到的安装包");
             }
-            Streams.copy(input, output);
+            Streams.copyLimited(input, output, MAX_INCOMING_APK_BYTES);
         }
         return target;
     }

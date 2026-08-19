@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -25,7 +26,7 @@ final class ApkPatchEngine {
     private static final String GADGET_ENTRY = "lib/arm64-v8a/libfrida-gadget.so";
     private static final String CONFIG_ENTRY = "lib/arm64-v8a/libfrida-gadget.config.so";
     private static final String SCRIPT_ENTRY = ApkInspector.SCRIPT_ENTRY;
-    private static final String MARKER_ENTRY = "assets/tskskinswap/updater.json";
+    private static final String MARKER_ENTRY = ApkInspector.MARKER_ENTRY;
     private static final Pattern SIGNATURE_ENTRY = Pattern.compile(
             "META-INF/(?:MANIFEST\\.MF|[^/]+\\.(?:SF|RSA|DSA|EC))",
             Pattern.CASE_INSENSITIVE);
@@ -49,7 +50,8 @@ final class ApkPatchEngine {
         }
         File unsigned = new File(outputDirectory, "game-unsigned.apk");
         File signed = new File(outputDirectory, "TskSkinSwap-" + source.versionCode + ".apk");
-        writePatchedZip(source.file, gadget, unsigned);
+        String patchId = UUID.randomUUID().toString();
+        writePatchedZip(source.file, gadget, unsigned, patchId);
 
         listener.onProgress("正在使用本机固定密钥签名……");
         SigningKey key = SigningKey.obtain(context);
@@ -71,13 +73,15 @@ final class ApkPatchEngine {
         if (!result.packageName.equals(source.packageName)
                 || result.versionCode != source.versionCode
                 || !result.signerSha256.equals(key.digest())
-                || !result.alreadyPatched) {
+                || !result.alreadyPatched
+                || !patchId.equals(result.patchId)) {
             throw new SecurityException("制作结果校验失败，未打开系统安装界面");
         }
         return new PatchResult(signed, result, key.digest());
     }
 
-    private void writePatchedZip(File source, File gadget, File output) throws Exception {
+    private void writePatchedZip(File source, File gadget, File output, String patchId)
+            throws Exception {
         byte[] runtime;
         try (InputStream input = context.getAssets().open("tskskinswap.js")) {
             runtime = Streams.readAll(input);
@@ -88,7 +92,8 @@ final class ApkPatchEngine {
         byte[] config = ("{\"interaction\":{\"type\":\"script\","
                 + "\"path\":\"libfrida-gadget.script.so\",\"on_load\":\"resume\"}}")
                 .getBytes(StandardCharsets.UTF_8);
-        byte[] marker = ("{\"schemaVersion\":1,\"product\":\"TSK Skin Swap\"}")
+        byte[] marker = ("{\"schemaVersion\":2,\"product\":\"TSK Skin Swap\","
+                + "\"patchId\":\"" + patchId + "\"}")
                 .getBytes(StandardCharsets.UTF_8);
 
         byte[] dex;

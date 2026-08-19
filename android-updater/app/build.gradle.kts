@@ -31,12 +31,16 @@ android {
     namespace = "io.github.yayimiko.tskskinswap.updater"
     compileSdk = 35
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "io.github.yayimiko.tskskinswap.updater"
         minSdk = 30
         targetSdk = 35
-        versionCode = 50000
-        versionName = "0.5.0"
+        versionCode = 60000
+        versionName = "0.6.0"
     }
 
     buildTypes {
@@ -75,4 +79,5 @@ dependencies {
     implementation("org.smali:dexlib2:2.5.2")
     implementation("org.tukaani:xz:1.10")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

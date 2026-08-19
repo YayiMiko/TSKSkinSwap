@@ -5,6 +5,8 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.security.MessageDigest;
@@ -15,6 +17,7 @@ import java.util.zip.ZipFile;
 final class ApkInspector {
     static final String OFFICIAL_PACKAGE = "jp.co.fanzagames.twinklestarknightsx_a";
     static final String SCRIPT_ENTRY = "lib/arm64-v8a/libfrida-gadget.script.so";
+    static final String MARKER_ENTRY = "assets/tskskinswap/updater.json";
     private static final byte[] PATCH_MARKER = "TSK_SKIN_SWAP_EMBEDDED".getBytes();
 
     private ApkInspector() {}
@@ -44,7 +47,8 @@ final class ApkInspector {
                 versionCode,
                 sha256(signers[0].toByteArray()),
                 installedCopy,
-                containsPatchMarker(file));
+                containsPatchMarker(file),
+                readPatchId(file));
     }
 
     static String installedSigner(Context context, String packageName) throws Exception {
@@ -108,5 +112,24 @@ final class ApkInspector {
             // Metadata validation reports malformed APKs separately.
         }
         return false;
+    }
+
+    static String readPatchId(File file) {
+        try (ZipFile zip = new ZipFile(file)) {
+            ZipEntry entry = zip.getEntry(MARKER_ENTRY);
+            if (entry == null || entry.getSize() < 0 || entry.getSize() > 8 * 1024) {
+                return "";
+            }
+            JSONObject marker = new JSONObject(new String(
+                    Streams.readAll(zip.getInputStream(entry)),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            if (!"TSK Skin Swap".equals(marker.optString("product", ""))) {
+                return "";
+            }
+            String patchId = marker.optString("patchId", "");
+            return patchId.matches("[0-9a-f]{8}-[0-9a-f-]{27,}") ? patchId : "";
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 }

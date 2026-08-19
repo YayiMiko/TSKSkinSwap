@@ -2,7 +2,7 @@
 
 This mod replaces the character cutin shown during Normal Attack 2 with the supported character's high-quality R18 transformation animation. Normal Attack 1 keeps the game's original presentation. It does not change the actual attack action, damage, or battle speed.
 
-PC 1.3.0 and Android 0.5.0 replace only Normal Attack 2. Normal Attack 1 remains unchanged. After a first installation or game update, open the gallery and play the character's relevant normal-attack animation once if the replacement has not loaded yet, then retry.
+PC 1.3.0 and Android 0.6.0 replace only Normal Attack 2. Normal Attack 1 remains unchanged. After a first installation or game update, open the gallery and play the character's relevant normal-attack animation once if the replacement has not loaded yet, then retry.
 
 Lulu (`[炎宿せし宝石] ルルゥ`) is currently excluded on both platforms. Her original normal-attack presentation remains active.
 
@@ -19,17 +19,17 @@ The release includes the compiled plugin and does not require a .NET SDK. The fi
 
 To upgrade from an older PC release, you do not need to uninstall it. Close the game, replace the old `TskSkinSwap` folder with the fully extracted 1.3.0 folder, and run the new `Apply-TskSkinSwap.bat`. Existing valid downloads will be reused.
 
-## Android Phone-Only Release 0.5.0
+## Android Phone-Only Release 0.6.0
 
-Install the official game through DMM GAMES STORE first, then install `TskSkinSwap-Android-Phone-v0.5.0.apk` from [Android 0.5.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/android-v0.5.0). Open the updater and follow its prompts; no Windows PC, USB debugging, or root access is required. See [the Android instructions](README.android.md).
+Install `TskSkinSwap-Android-Phone-v0.6.0.apk` from [Android 0.6.0](https://github.com/YayiMiko/TSKSkinSwap/releases/tag/android-v0.6.0). The updater detects an installed official game or opens DMM GAMES STORE when it is missing. No Windows PC, USB debugging, or root access is required. See [the Android instructions](README.android.md).
 
-The first switch from the official app requires reinstalling the game and downloading its resources again because the signatures differ. Keep the updater installed so later mod versions can update the game with the same device-local signing key. The PC-assisted Android 0.4.0 release is no longer supported because its compatible APK source changed package identity and signing certificate; its files remain archived but should not be used for new installations.
+The first switch from the official app requires reinstalling the game and downloading its resources again because the signatures differ. Keep the updater installed. Version 0.6.0 can guide official game upgrades and check GitHub for newer updater versions. The PC-assisted Android 0.4.0 release is archived and unsupported.
 
 ## Uninstall
 
 On PC, close the game and run `Uninstall-TskSkinSwap.bat`. Choose `Complete uninstall` to remove the mod and local downloads, or `Disable only` to keep downloads for a faster reinstall.
 
-On Android, connect and authorize the phone, then run `Uninstall-TskSkinSwap-Android.bat`. It restores the compatible Android package without this mod, keeps downloaded transformation resources by default, and starts the game when restoration is complete.
+On Android, uninstall the modded game and install the official version again through DMM GAMES STORE.
 
 ## Game Resources
 

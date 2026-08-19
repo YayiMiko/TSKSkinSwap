@@ -11,6 +11,7 @@ final class ApkCandidate {
     final String signerSha256;
     final boolean installedCopy;
     final boolean alreadyPatched;
+    final String patchId;
 
     ApkCandidate(
             File file,
@@ -20,7 +21,8 @@ final class ApkCandidate {
             long versionCode,
             String signerSha256,
             boolean installedCopy,
-            boolean alreadyPatched) {
+            boolean alreadyPatched,
+            String patchId) {
         this.file = file;
         this.label = label;
         this.packageName = packageName;
@@ -29,5 +31,6 @@ final class ApkCandidate {
         this.signerSha256 = signerSha256;
         this.installedCopy = installedCopy;
         this.alreadyPatched = alreadyPatched;
+        this.patchId = patchId;
     }
 }
