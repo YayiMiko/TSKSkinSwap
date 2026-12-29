@@ -47,6 +47,7 @@ New-Item -ItemType Directory -Force -Path $artifactsRoot | Out-Null
 Copy-Item (Join-Path $toolRoot 'README.android.md') (Join-Path $stagingRoot 'README.md')
 Copy-Item (Join-Path $toolRoot 'CHANGELOG.md') $stagingRoot
 Copy-Item (Join-Path $toolRoot 'THIRD_PARTY.md') $stagingRoot
+Copy-Item (Join-Path $toolRoot 'LICENSE') $stagingRoot
 Copy-Item (Join-Path $toolRoot 'Android-Tools.ps1') $stagingRoot
 Copy-Item (Join-Path $toolRoot 'Android-Messages.zh-CN.json') $stagingRoot
 Copy-Item (Join-Path $toolRoot 'Apply-TskSkinSwap-Android.bat') $stagingRoot

@@ -1,5 +1,7 @@
 # Third-Party Components
 
+TskSkinSwap's own code is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). The third-party components and upstream inputs below are not covered by that license and remain subject to their respective licenses and terms.
+
 TskSkinSwap downloads its runtime dependencies from their official distribution locations on first use. They are not intended to be committed to this repository.
 
 - [BepInEx](https://github.com/BepInEx/BepInEx), LGPL-2.1 license.

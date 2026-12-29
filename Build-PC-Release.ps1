@@ -58,6 +58,7 @@ $readmeText = $readmeText -replace 'Release \d+\.\d+\.\d+', "Release $Version"
 $readmeText = $readmeText -replace 'v\d+\.\d+\.\d+', "v$Version"
 Set-Content -LiteralPath $stagedReadme -Value $readmeText -Encoding UTF8
 Copy-Item (Join-Path $toolRoot 'THIRD_PARTY.md') $stagingRoot
+Copy-Item (Join-Path $toolRoot 'LICENSE') $stagingRoot
 Copy-Item (Join-Path $toolRoot 'Apply-TskSkinSwap.bat') $stagingRoot
 Copy-Item (Join-Path $toolRoot 'Uninstall-TskSkinSwap.bat') $stagingRoot
 Copy-Item (Join-Path $toolRoot 'Uninstall-TskSkinSwap.ps1') $stagingRoot
